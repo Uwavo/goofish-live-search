@@ -131,10 +131,10 @@ async function doSearch(append = false) {
             wrap.classList.add("hidden");
         }
 
-        const srcMap = { goofish_live: "Live Goofish", rapidapi: "RapidAPI", bing_search: "Web Index" };
+        const srcMap = { goofish_live: "Live Goofish", apify: "Apify", bing_search: "Web Index" };
         const srcLabel = srcMap[data.items[0]?.source] || "Web Index";
         showStatusBar(`Found ${loaded} listings via ${srcLabel}`, "#ECFDF5", "#065F46");
-        if (data.rapidapi) updateRapidApiUI(data.rapidapi);
+        if (data.apify) updateApifyUI(data.apify);
     } catch (err) {
         results.innerHTML = "";
         showStatusBar(`Error: ${err.message}`, "#FEF2F2", "#991B1B");
@@ -152,8 +152,8 @@ function createCard(item, showGBP) {
     const priceCNY = item.price != null ? `¥${formatNum(item.price)}` : "";
     const priceGBP = showGBP && item.price != null ? `~£${formatNum(item.price * cnyGbpRate)}` : "";
     const isSaved = item.saved ? "saved" : "";
-    const srcClass = item.source === "goofish_live" ? "source-live" : item.source === "rapidapi" ? "source-rapidapi" : "source-index";
-    const srcText = item.source === "goofish_live" ? "Live" : item.source === "rapidapi" ? "API" : "Index";
+    const srcClass = item.source === "goofish_live" ? "source-live" : item.source === "apify" ? "source-apify" : "source-index";
+    const srcText = item.source === "goofish_live" ? "Live" : item.source === "apify" ? "Apify" : "Index";
 
     // Image container
     const imgWrap = document.createElement("div");
@@ -336,7 +336,7 @@ function openDrawer(item) {
     if (item.source) {
         const d = document.createElement("div");
         d.innerHTML = '<span class="font-medium">Source:</span> ';
-        const srcNames = { goofish_live: "Live Goofish", rapidapi: "RapidAPI Goofish", bing_search: "Bing Web Index" };
+        const srcNames = { goofish_live: "Live Goofish", apify: "Apify Goofish", bing_search: "Bing Web Index" };
         d.appendChild(document.createTextNode(srcNames[item.source] || "Bing Web Index"));
         details.appendChild(d);
     }
@@ -544,11 +544,11 @@ document.getElementById("showGBP").addEventListener("change", () => {
     if (currentQuery && results.children.length > 0) doSearch();
 });
 
-// ── RapidAPI Settings ──
+// ── Apify Settings ──
 
-function updateRapidApiUI(status) {
-    const badge = document.getElementById("rapidapiBadge");
-    const calls = document.getElementById("rapidapiCallsToday");
+function updateApifyUI(status) {
+    const badge = document.getElementById("apifyBadge");
+    const calls = document.getElementById("apifyCallsToday");
     if (!badge) return;
     if (status.active) {
         badge.textContent = "Active";
@@ -562,14 +562,14 @@ function updateRapidApiUI(status) {
         badge.style.color = "";
     }
     if (calls) calls.textContent = status.calls_today ?? 0;
-    const pageSel = document.getElementById("settingsPageSize");
-    if (pageSel && status.page_size) pageSel.value = String(status.page_size);
+    const maxSel = document.getElementById("settingsMaxItems");
+    if (maxSel && status.max_items) maxSel.value = String(status.max_items);
 }
 
-async function loadRapidApiStatus() {
+async function loadApifyStatus() {
     try {
-        const res = await fetch("/api/rapidapi/status");
-        if (res.ok) updateRapidApiUI(await res.json());
+        const res = await fetch("/api/apify/status");
+        if (res.ok) updateApifyUI(await res.json());
     } catch {}
 }
 
@@ -589,33 +589,33 @@ async function loadMore() {
     }
 }
 
-async function saveRapidApiKey() {
-    const input = document.getElementById("settingsRapidApiKey");
-    const key = input.value.trim();
+async function saveApifyToken() {
+    const input = document.getElementById("settingsApifyToken");
+    const token = input.value.trim();
     try {
-        const res = await fetch("/api/rapidapi/settings", {
+        const res = await fetch("/api/apify/settings", {
             method: "POST",
             headers: { "Content-Type": "application/json", "X-Requested-With": "XMLHttpRequest" },
-            body: JSON.stringify({ key }),
+            body: JSON.stringify({ token }),
         });
         if (res.ok) {
             const status = await res.json();
-            updateRapidApiUI(status);
+            updateApifyUI(status);
             input.value = "";
-            input.placeholder = status.active ? "Key saved (hidden)" : "Paste your RapidAPI key...";
+            input.placeholder = status.active ? "Token saved (hidden)" : "Paste your Apify token...";
         }
     } catch {}
 }
 
-async function saveRapidApiPageSize() {
-    const size = parseInt(document.getElementById("settingsPageSize").value, 10);
+async function saveApifyMaxItems() {
+    const size = parseInt(document.getElementById("settingsMaxItems").value, 10);
     try {
-        await fetch("/api/rapidapi/settings", {
+        await fetch("/api/apify/settings", {
             method: "POST",
             headers: { "Content-Type": "application/json", "X-Requested-With": "XMLHttpRequest" },
-            body: JSON.stringify({ page_size: size }),
+            body: JSON.stringify({ max_items: size }),
         });
     } catch {}
 }
 
-loadRapidApiStatus();
+loadApifyStatus();

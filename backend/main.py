@@ -14,7 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from backend.browser_engine import close_browser, init_browser
 from backend.cache import init_cache_db
 from backend.deals import init_deals_db
-from backend.rapidapi_client import init_rapidapi
+from backend.apify_client import init_apify
 from backend.routes import router
 
 
@@ -22,7 +22,7 @@ from backend.routes import router
 async def lifespan(app: FastAPI):
     init_cache_db()
     init_deals_db()
-    init_rapidapi()
+    init_apify()
     await init_browser()
     yield
     await close_browser()

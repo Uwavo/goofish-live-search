@@ -8,7 +8,7 @@
 
 # Goofish Live Search
 
-A local dashboard for searching [Goofish (闲鱼)](https://www.goofish.com) — China's largest second-hand marketplace. Runs on `localhost:1212` with three modes: **Guest** (Bing-only, no account), **RapidAPI Guest** (HD images + exact prices, no Goofish account), and **Full Access** (Alipay QR login).
+A local dashboard for searching [Goofish (闲鱼)](https://www.goofish.com) — China's largest second-hand marketplace. Runs on `localhost:1212` with three modes: **Guest** (Bing-only, no account), **Apify Guest** (HD images + exact prices, no Goofish account), and **Full Access** (Alipay QR login).
 
 Built for UK resellers who want to source from Goofish without navigating Chinese UI.
 
@@ -16,16 +16,16 @@ Built for UK resellers who want to source from Goofish without navigating Chines
 
 ## Features
 
-| | Guest (Free) | Guest + RapidAPI | Full Access |
+| | Guest (Free) | Guest + Apify | Full Access |
 |---|---|---|---|
-| **Search** | Bing web index | RapidAPI Goofish API | Local mtop API |
-| **Results** | ~10 per query | 30 per page + Load More | 20+ per query |
+| **Search** | Bing web index | Apify Goofish scraper | Local mtop API |
+| **Results** | ~10 per query | 25+ per search (configurable to 50) | 20+ per query |
 | **Images** | No | HD galleries | Full galleries |
 | **Prices** | Snippet extraction | Exact CNY | Exact CNY |
 | **Seller info** | No | Nickname + location | Full |
 | **Native filters** | No | Personal / Free Ship / New / Price Drop | Category only |
-| **Account needed** | None | RapidAPI key only | Alipay QR scan |
-| **Cost** | Free | Per RapidAPI plan | Free |
+| **Account needed** | None | Apify token only | Alipay QR scan |
+| **Cost** | Free | Free $5/mo credit (~8k listings) | Free |
 
 **All modes include:**
 - Auto English → Chinese translation (MyMemory API, cached in-memory)
@@ -60,13 +60,13 @@ English query → MyMemory translation → Bing "site:goofish.com/item <query>"
   → scrape 2 pages → follow redirects (3 concurrent) → extract IDs + prices
 ```
 
-### Guest + RapidAPI (no Goofish account needed)
+### Guest + Apify (no Goofish account needed)
 ```
-English or Chinese query → GET /search_goofish_listings (keyword, filters, sort)
+English or Chinese query → Apify actor memo23/goofish-xianyu-scraper (keyword, filters, sort)
   → HD images, exact CNY prices, seller info, sold status
-  → native marketplace filters: personal sellers, free shipping, brand new, price drops
+  → native marketplace filters: personal sellers, free shipping, brand new
 ```
-Set your RapidAPI key in **Settings → RapidAPI Key** or in `.env` as `RAPIDAPI_KEY`. The API accepts English keywords directly (no translation step needed, though we still translate for consistency).
+Set your Apify token in **Settings → Apify API Token** or in `.env` as `APIFY_TOKEN`. Get a free token at https://console.apify.com/account/integrations — includes $5/month free credit (~8,000 listings at $0.50/1k).
 
 ### Full Access (Alipay QR)
 ```
@@ -97,7 +97,7 @@ Session persists across restarts. On startup, the backend re-verifies the saved 
 │                                                               │
 │  GET /api/search ──┐                                          │
 │                    ├─→ Verified?  → mtop API (Playwright)     │
-│                    ├─→ RapidAPI?  → Goofish API (httpx)       │
+│                    ├─→ Apify?     → Goofish scraper (httpx)   │
 │                    └─→ Guest?    → Bing scrape (Playwright)   │
 │                                                               │
 │  POST /api/session/login ──→ Visible Chromium + Alipay QR     │
@@ -178,7 +178,7 @@ backend/
 ├── normalizer.py       Price parsing, image URLs, listing normalisation
 ├── currency.py         CNY↔GBP conversion
 ├── deals.py            Deal scoring + SQLite persistence
-├── rapidapi_client.py  RapidAPI Goofish search, detail, batch + settings
+├── apify_client.py     Apify Goofish search, detail, batch + settings
 ├── cache.py            SQLite TTL cache (15 min)
 └── config.py           All settings (port, jitter, categories, spam words)
 
@@ -194,7 +194,7 @@ tests/
 ├── test_discovery.py   Bing scraping + price extraction
 ├── test_currency.py    CNY/GBP conversion
 ├── test_translator.py  Translation detection
-├── test_rapidapi.py    RapidAPI client, normalize, fallback, settings (32 tests)
+├── test_apify.py       Apify client, normalize, fallback, settings (32 tests)
 ├── test_cache.py       Cache TTL + DB init
 └── test_e2e.py         Playwright E2E (requires server)
 
@@ -209,7 +209,7 @@ All settings via environment variables or `backend/config.py`:
 
 | Variable | Default | Description |
 |---|---|---|
-| `RAPIDAPI_KEY` | _(none)_ | RapidAPI key for Guest Mode enrichment (or set in Settings UI) |
+| `APIFY_TOKEN` | _(none)_ | Apify token for Guest Mode enrichment (or set in Settings UI) |
 | `PORT` | `1212` | Server port |
 | `CNY_GBP_RATE` | `0.11` | Exchange rate for price display |
 | `CACHE_TTL` | `900` | Search cache TTL in seconds |
@@ -221,8 +221,8 @@ All settings via environment variables or `backend/config.py`:
 
 ## Limitations
 
-- **No images in free guest mode** — Goofish blocks item content without login (use RapidAPI to get images without an account)
-- **~10 results in free guest mode** — limited by Bing's index coverage
+- **No images in free Bing guest mode** — Goofish blocks item content without login (use Apify to get images without an account)
+- **~10 results in free Bing guest mode** — limited by Bing's index coverage (use Apify for 25-50 results)
 - **Free guest prices are best-effort** — extracted from Bing snippet text
 - **Alipay app required for Full Access** — no username/password login supported
 - **Single user** — designed for local use, not multi-tenant

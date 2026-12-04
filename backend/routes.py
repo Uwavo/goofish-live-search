@@ -17,14 +17,14 @@ from backend.currency import cny_to_gbp
 from backend.deals import compute_deal_score, get_saved_deals, get_saved_ids, remove_deal, save_deal
 from backend.discovery import discover_items_with_browser
 from backend.normalizer import filter_by_price
-from backend.rapidapi_client import (
-    batch_lookup as rapidapi_batch_lookup,
-    get_item_detail as rapidapi_get_detail,
-    get_status as rapidapi_get_status,
-    is_configured as rapidapi_is_configured,
-    search_listings as rapidapi_search,
-    set_api_key as rapidapi_set_key,
-    set_page_size as rapidapi_set_page_size,
+from backend.apify_client import (
+    batch_lookup as apify_batch_lookup,
+    get_item_detail as apify_get_detail,
+    get_status as apify_get_status,
+    is_configured as apify_is_configured,
+    search_listings as apify_search,
+    set_api_token as apify_set_token,
+    set_max_items as apify_set_max_items,
 )
 from backend.translator import translate_query
 
@@ -107,10 +107,9 @@ async def search(
         if items:
             source = "goofish_live"
 
-    # Priority 2: RapidAPI search (real images, exact prices, native filters)
-    # Pass original query — RapidAPI accepts English directly
-    if not items and rapidapi_is_configured():
-        items = await rapidapi_search(
+    # Priority 2: Apify search (real images, exact prices, native filters)
+    if not items and apify_is_configured():
+        items = await apify_search(
             q,
             page=page,
             min_price=min_price,
@@ -123,7 +122,7 @@ async def search(
             publish_days=publish_days,
         )
         if items:
-            source = "rapidapi"
+            source = "apify"
 
     # Priority 3: Bing discovery (free, no images)
     if not items:
@@ -179,7 +178,7 @@ def _build_response(items, q, translated, page):
         "discovered": len(items),
         "session": get_session_status(),
         "rate": CNY_TO_GBP_RATE,
-        "rapidapi": rapidapi_get_status(),
+        "apify": apify_get_status(),
     }
 
 
@@ -263,31 +262,31 @@ async def api_get_deals():
     return {"items": deals, "total": len(deals)}
 
 
-# ── RapidAPI Settings ──
+# ── Apify Settings ──
 
-@router.get("/rapidapi/status")
-async def rapidapi_status():
-    return rapidapi_get_status()
-
-
-class RapidApiKeyRequest(BaseModel):
-    key: str | None = Field(None, max_length=200)
-    page_size: int | None = Field(None, ge=1, le=30)
+@router.get("/apify/status")
+async def apify_status():
+    return apify_get_status()
 
 
-@router.post("/rapidapi/settings")
-async def rapidapi_settings(req: RapidApiKeyRequest, x_requested_with: Optional[str] = Header(None)):
+class ApifyTokenRequest(BaseModel):
+    token: str | None = Field(None, max_length=200)
+    max_items: int | None = Field(None, ge=1, le=50)
+
+
+@router.post("/apify/settings")
+async def apify_settings(req: ApifyTokenRequest, x_requested_with: Optional[str] = Header(None)):
     _require_xhr(x_requested_with)
-    if req.key is not None:
-        rapidapi_set_key(req.key)
-    if req.page_size is not None:
-        rapidapi_set_page_size(req.page_size)
-    return rapidapi_get_status()
+    if req.token is not None:
+        apify_set_token(req.token)
+    if req.max_items is not None:
+        apify_set_max_items(req.max_items)
+    return apify_get_status()
 
 
 @router.get("/item/{item_id}/detail")
 async def item_detail(item_id: str):
-    detail = await rapidapi_get_detail(item_id)
+    detail = await apify_get_detail(item_id)
     if detail:
         return detail
     raise HTTPException(status_code=404, detail="Item detail not available")
