@@ -1,7 +1,7 @@
 """Apify Goofish/Xianyu client for Guest Mode enrichment.
 
-Uses the memo23/goofish-xianyu-scraper actor via Apify's synchronous
-run-and-get-dataset REST endpoint.  No heavy SDK — just httpx.
+Uses the memo23~goofish-xianyu-scraper actor via Apify's synchronous
+run-sync-get-dataset-items REST endpoint.  No heavy SDK — just httpx.
 """
 import json
 import logging
@@ -13,9 +13,9 @@ import httpx
 
 log = logging.getLogger(__name__)
 
-ACTOR_ID = "memo23/goofish-xianyu-scraper"
+ACTOR_ID = "memo23~goofish-xianyu-scraper"
 APIFY_RUN_URL = (
-    f"https://api.apify.com/v2/acts/{ACTOR_ID}/run-sync-dataset"
+    f"https://api.apify.com/v2/acts/{ACTOR_ID}/run-sync-get-dataset-items"
 )
 
 _api_token: str | None = None
@@ -127,8 +127,11 @@ def is_configured() -> bool:
     return _api_token is not None and len(_api_token) > 10
 
 
-def _params() -> dict:
-    return {"token": _api_token or ""}
+def _headers() -> dict:
+    return {
+        "Authorization": f"Bearer {_api_token or ''}",
+        "Content-Type": "application/json",
+    }
 
 
 async def search_listings(
@@ -172,14 +175,13 @@ async def search_listings(
         async with httpx.AsyncClient(timeout=60) as client:
             resp = await client.post(
                 APIFY_RUN_URL,
-                params=_params(),
                 json=payload,
-                headers={"Content-Type": "application/json"},
+                headers=_headers(),
             )
         if resp.status_code in (401, 403, 429):
             log.warning("Apify search: HTTP %d - falling back", resp.status_code)
             return None
-        if resp.status_code == 200 or resp.status_code == 201:
+        if resp.status_code in (200, 201):
             _increment_calls()
             items_raw = resp.json()
             if isinstance(items_raw, dict):
@@ -198,12 +200,11 @@ async def get_item_detail(item_id: str) -> dict | None:
     if not is_configured():
         return None
     try:
-        async with httpx.AsyncClient(timeout=30) as client:
+        async with httpx.AsyncClient(timeout=60) as client:
             resp = await client.post(
                 APIFY_RUN_URL,
-                params=_params(),
                 json={"itemIds": [item_id], "maxItems": 1},
-                headers={"Content-Type": "application/json"},
+                headers=_headers(),
             )
         if resp.status_code in (200, 201):
             _increment_calls()
@@ -223,12 +224,11 @@ async def batch_lookup(item_ids: list[str]) -> dict[str, dict]:
     if not is_configured() or not item_ids:
         return {}
     try:
-        async with httpx.AsyncClient(timeout=45) as client:
+        async with httpx.AsyncClient(timeout=60) as client:
             resp = await client.post(
                 APIFY_RUN_URL,
-                params=_params(),
                 json={"itemIds": item_ids, "maxItems": len(item_ids)},
-                headers={"Content-Type": "application/json"},
+                headers=_headers(),
             )
         if resp.status_code in (200, 201):
             _increment_calls()

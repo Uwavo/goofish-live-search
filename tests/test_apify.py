@@ -131,6 +131,19 @@ def test_is_configured_true(configured):
     assert ac.is_configured()
 
 
+# -- URL and auth constants --
+
+def test_actor_id_uses_tilde():
+    assert "memo23~goofish-xianyu-scraper" in ac.APIFY_RUN_URL
+
+def test_endpoint_is_run_sync_get_dataset_items():
+    assert ac.APIFY_RUN_URL.endswith("/run-sync-get-dataset-items")
+
+def test_headers_use_bearer_auth(configured):
+    h = ac._headers()
+    assert h["Authorization"].startswith("Bearer apify_api_")
+    assert "Content-Type" in h
+
 # -- SORT_MAP --
 
 def test_sort_map_covers_ui_values():
@@ -168,6 +181,12 @@ def test_search_success(configured):
     assert items[0]["source"] == "apify"
 
     call_args = mock_client.post.call_args
+    url = call_args.args[0] if call_args.args else call_args.kwargs.get("url", "")
+    assert "memo23~goofish-xianyu-scraper" in url
+    assert "run-sync-get-dataset-items" in url
+    headers = call_args.kwargs.get("headers", {})
+    assert headers.get("Authorization", "").startswith("Bearer ")
+    assert "token=" not in url
     payload = call_args.kwargs.get("json") or call_args[1].get("json")
     assert payload["keywords"] == ["iphone 15"]
     assert payload["minPrice"] == 1000
