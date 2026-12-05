@@ -23,7 +23,11 @@ searchInput.addEventListener("keydown", (e) => {
         currentQuery = searchInput.value.trim();
         if (currentQuery) {
             showView("search");
-            doSearch();
+            if (currentQuery.includes("goofish.com")) {
+                doUrlLookup(currentQuery);
+            } else {
+                doSearch();
+            }
         }
     }
 });
@@ -143,6 +147,59 @@ async function doSearch(append = false) {
     }
 }
 
+// ── URL Lookup ──
+
+async function doUrlLookup(url) {
+    showStatusBar("Looking up Goofish URL...", "#FFF7ED", "#9A3412");
+    results.innerHTML = "";
+    try {
+        const res = await fetch(`/api/lookup/url?url=${encodeURIComponent(url)}`);
+        if (!res.ok) {
+            showStatusBar("URL lookup failed — not a valid Goofish link", "#FEF2F2", "#991B1B");
+            return;
+        }
+        const data = await res.json();
+        if (data.type === "seller") {
+            renderSellerItems(data.items, data.seller_id);
+        } else if (data.items && data.items.length > 0) {
+            data.items.forEach(item => { itemStore.set(item.id, item); });
+            renderCards(data.items);
+            showStatusBar(`Found ${data.items.length} item(s) from URL`, "#ECFDF5", "#065F46");
+        } else {
+            showStatusBar("No results found for this URL", "#FEF2F2", "#991B1B");
+        }
+    } catch {
+        showStatusBar("URL lookup error", "#FEF2F2", "#991B1B");
+    }
+}
+
+async function loadSellerStore(sellerId) {
+    showStatusBar(`Loading seller's storefront...`, "#FFF7ED", "#9A3412");
+    results.innerHTML = "";
+    showView("search");
+    try {
+        const res = await fetch(`/api/seller/${encodeURIComponent(sellerId)}`);
+        if (!res.ok) {
+            showStatusBar("Could not load seller's store", "#FEF2F2", "#991B1B");
+            return;
+        }
+        const data = await res.json();
+        renderSellerItems(data.items, data.seller_id);
+    } catch {
+        showStatusBar("Seller store error", "#FEF2F2", "#991B1B");
+    }
+}
+
+function renderSellerItems(items, sellerId) {
+    if (!items || items.length === 0) {
+        showStatusBar("Seller has no active listings", "#FEF2F2", "#991B1B");
+        return;
+    }
+    items.forEach(item => { itemStore.set(item.id, item); });
+    renderCards(items);
+    showStatusBar(`Seller's store: ${items.length} items (${sellerId})`, "#EEF2FF", "#3730A3");
+}
+
 // ── Card (safe DOM creation) ──
 
 function createCard(item, showGBP) {
@@ -245,6 +302,14 @@ function createCard(item, showGBP) {
         const sellerName = document.createElement("span");
         sellerName.className = "seller-badge truncate";
         sellerName.textContent = `@${item.seller}`;
+        if (item.seller_id) {
+            sellerName.style.cursor = "pointer";
+            sellerName.title = "View seller's store";
+            sellerName.addEventListener("click", (e) => {
+                e.stopPropagation();
+                loadSellerStore(item.seller_id);
+            });
+        }
         sellerRow.appendChild(sellerName);
         if (item.condition) {
             const condBadge = document.createElement("span");

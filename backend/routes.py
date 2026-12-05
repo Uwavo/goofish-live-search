@@ -22,7 +22,9 @@ from backend.apify_client import (
     get_item_detail as apify_get_detail,
     get_status as apify_get_status,
     is_configured as apify_is_configured,
+    lookup_url as apify_lookup_url,
     search_listings as apify_search,
+    seller_storefront as apify_seller_storefront,
     set_api_token as apify_set_token,
     set_max_items as apify_set_max_items,
 )
@@ -37,6 +39,10 @@ from backend.rapidapi_client import (
 from backend.translator import translate_query
 
 import asyncio
+import re
+
+_GOOFISH_ITEM_RE = re.compile(r"goofish\.com/item\?id=(\d+)")
+_GOOFISH_SELLER_RE = re.compile(r"goofish\.com/people/(\w+)")
 
 router = APIRouter(prefix="/api")
 
@@ -334,6 +340,82 @@ async def rapidapi_settings(req: RapidApiKeyRequest, x_requested_with: Optional[
     if req.page_size is not None:
         rapidapi_set_page_size(req.page_size)
     return rapidapi_get_status()
+
+
+# ── URL Lookup & Seller Storefront ──
+
+def detect_url_type(url: str) -> tuple[str, str]:
+    m = _GOOFISH_ITEM_RE.search(url)
+    if m:
+        return "item", m.group(1)
+    m = _GOOFISH_SELLER_RE.search(url)
+    if m:
+        return "seller", m.group(1)
+    if "goofish.com" in url:
+        return "unknown", url
+    return "none", ""
+
+
+@router.get("/lookup/url")
+async def lookup_url(url: str = Query(..., min_length=5, max_length=500)):
+    url_type, url_id = detect_url_type(url)
+    if url_type == "none":
+        raise HTTPException(status_code=400, detail="Not a Goofish URL")
+
+    if url_type == "item":
+        key = cache_key("lookup_v1", {"item": url_id})
+        cached = get_cached(key)
+        if cached is not None:
+            return {"type": "item", "items": cached}
+        detail = await apify_get_detail(url_id)
+        if not detail:
+            detail = await rapidapi_get_detail(url_id)
+        items = [detail] if detail else []
+        if not items:
+            items_from_url = await apify_lookup_url(url)
+            if items_from_url:
+                items = items_from_url
+        if items:
+            saved = get_saved_ids()
+            all_prices = [i["price"] for i in items if i.get("price")]
+            for item in items:
+                item["price_gbp"] = cny_to_gbp(item.get("price"))
+                item["deal_score"] = compute_deal_score(item.get("price"), all_prices)
+                item["saved"] = item.get("id", "") in saved
+            set_cached(key, items)
+        return {"type": "item", "items": items}
+
+    if url_type == "seller":
+        return await _seller_lookup(url_id)
+
+    items = await apify_lookup_url(url)
+    if items:
+        return {"type": "item", "items": items}
+    raise HTTPException(status_code=404, detail="Could not resolve URL")
+
+
+@router.get("/seller/{seller_id}")
+async def seller_store(seller_id: str):
+    return await _seller_lookup(seller_id)
+
+
+async def _seller_lookup(seller_id: str):
+    key = cache_key("seller_v1", {"sid": seller_id})
+    cached = get_cached(key)
+    if cached is not None:
+        return {"type": "seller", "seller_id": seller_id, "items": cached}
+    seller_url = f"https://www.goofish.com/people/{seller_id}"
+    items = await apify_seller_storefront(seller_url, max_items=40)
+    if not items:
+        raise HTTPException(status_code=404, detail="Seller storefront not found or empty")
+    saved = get_saved_ids()
+    all_prices = [i["price"] for i in items if i.get("price")]
+    for item in items:
+        item["price_gbp"] = cny_to_gbp(item.get("price"))
+        item["deal_score"] = compute_deal_score(item.get("price"), all_prices)
+        item["saved"] = item.get("id", "") in saved
+    set_cached(key, items)
+    return {"type": "seller", "seller_id": seller_id, "items": items}
 
 
 @router.get("/item/{item_id}/detail")

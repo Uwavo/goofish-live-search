@@ -244,6 +244,52 @@ async def batch_lookup(item_ids: list[str]) -> dict[str, dict]:
         return {}
 
 
+async def lookup_url(url: str) -> list[dict] | None:
+    if not is_configured():
+        return None
+    try:
+        async with httpx.AsyncClient(timeout=60) as client:
+            resp = await client.post(
+                APIFY_RUN_URL,
+                json={"startUrls": [url], "maxItems": 1},
+                headers=_headers(),
+            )
+        if resp.status_code in (200, 201):
+            _increment_calls()
+            items_raw = resp.json()
+            if isinstance(items_raw, dict):
+                items_raw = items_raw.get("items", items_raw.get("data", []))
+            if isinstance(items_raw, list):
+                return [normalize_item(it) for it in items_raw]
+        return None
+    except Exception as e:
+        log.warning("Apify URL lookup error: %s", e)
+        return None
+
+
+async def seller_storefront(seller_url: str, max_items: int = 40) -> list[dict] | None:
+    if not is_configured():
+        return None
+    try:
+        async with httpx.AsyncClient(timeout=90) as client:
+            resp = await client.post(
+                APIFY_RUN_URL,
+                json={"startUrls": [seller_url], "maxItems": max_items},
+                headers=_headers(),
+            )
+        if resp.status_code in (200, 201):
+            _increment_calls()
+            items_raw = resp.json()
+            if isinstance(items_raw, dict):
+                items_raw = items_raw.get("items", items_raw.get("data", []))
+            if isinstance(items_raw, list):
+                return [normalize_item(it) for it in items_raw]
+        return None
+    except Exception as e:
+        log.warning("Apify seller storefront error: %s", e)
+        return None
+
+
 def _extract_id(raw: dict) -> str:
     return str(raw.get("itemId", raw.get("item_id", raw.get("id", ""))))
 
@@ -374,6 +420,13 @@ def normalize_item(raw: dict) -> dict:
         "price": price,
         "images": images,
         "seller": seller,
+        "seller_id": str(
+            data.get("sellerId")
+            or data.get("userId")
+            or data.get("seller_id")
+            or data.get("user_id")
+            or ""
+        ),
         "location": location,
         "status": status,
         "url": url,

@@ -492,6 +492,59 @@ def test_default_max_items_is_25(tmp_path, monkeypatch):
     assert ac._max_items == 25
 
 
+# -- URL detection (routes.detect_url_type) --
+
+from backend.routes import detect_url_type
+
+
+def test_detect_item_url():
+    t, v = detect_url_type("https://www.goofish.com/item?id=1101935591358")
+    assert t == "item"
+    assert v == "1101935591358"
+
+
+def test_detect_seller_url():
+    t, v = detect_url_type("https://www.goofish.com/people/abc123def")
+    assert t == "seller"
+    assert v == "abc123def"
+
+
+def test_detect_unknown_goofish_url():
+    t, v = detect_url_type("https://www.goofish.com/something/else")
+    assert t == "unknown"
+
+
+def test_detect_non_goofish_url():
+    t, v = detect_url_type("https://www.google.com")
+    assert t == "none"
+    assert v == ""
+
+
+def test_detect_mobile_item_url():
+    t, v = detect_url_type("https://goofish.com/item?id=999888777666")
+    assert t == "item"
+    assert v == "999888777666"
+
+
+# -- seller_id in normalize_item --
+
+def test_normalize_memo23_seller_id():
+    item = {**MEMO23_ITEM, "sellerId": "tb_seller_123"}
+    result = ac.normalize_item(item)
+    assert result["seller_id"] == "tb_seller_123"
+
+
+def test_normalize_memo23_userId():
+    item = {**MEMO23_ITEM, "userId": "user_456"}
+    result = ac.normalize_item(item)
+    assert result["seller_id"] == "user_456"
+
+
+def test_normalize_no_seller_id():
+    result = ac.normalize_item(MEMO23_ITEM)
+    assert result["seller_id"] == ""
+
+
 # -- .gitignore safety --
 
 def test_gitignore_includes_env_and_data():
