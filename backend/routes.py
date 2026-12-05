@@ -43,6 +43,7 @@ import re
 
 _GOOFISH_ITEM_RE = re.compile(r"goofish\.com/item\?id=(\d+)")
 _GOOFISH_SELLER_RE = re.compile(r"goofish\.com/people/(\w+)")
+_GOOFISH_SELLER_ALT_RE = re.compile(r"goofish\.com/personal\?userId=(\w+)")
 
 router = APIRouter(prefix="/api")
 
@@ -349,6 +350,9 @@ def detect_url_type(url: str) -> tuple[str, str]:
     if m:
         return "item", m.group(1)
     m = _GOOFISH_SELLER_RE.search(url)
+    if m:
+        return "seller", m.group(1)
+    m = _GOOFISH_SELLER_ALT_RE.search(url)
     if m:
         return "seller", m.group(1)
     if "goofish.com" in url:

@@ -526,6 +526,18 @@ def test_detect_mobile_item_url():
     assert v == "999888777666"
 
 
+def test_detect_item_url_with_spm():
+    t, v = detect_url_type("https://www.goofish.com/item?id=1234567890&spm=a21ybx.search.0")
+    assert t == "item"
+    assert v == "1234567890"
+
+
+def test_detect_seller_personal_url():
+    t, v = detect_url_type("https://www.goofish.com/personal?userId=abc123")
+    assert t == "seller"
+    assert v == "abc123"
+
+
 # -- seller_id in normalize_item --
 
 def test_normalize_memo23_seller_id():

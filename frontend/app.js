@@ -147,6 +147,14 @@ async function doSearch(append = false) {
     }
 }
 
+function renderCards(items) {
+    const showGBP = document.getElementById("showGBP").checked;
+    items.forEach(item => {
+        itemStore.set(String(item.id), item);
+        results.appendChild(createCard(item, showGBP));
+    });
+}
+
 // ── URL Lookup ──
 
 async function doUrlLookup(url) {
@@ -162,7 +170,6 @@ async function doUrlLookup(url) {
         if (data.type === "seller") {
             renderSellerItems(data.items, data.seller_id);
         } else if (data.items && data.items.length > 0) {
-            data.items.forEach(item => { itemStore.set(item.id, item); });
             renderCards(data.items);
             showStatusBar(`Found ${data.items.length} item(s) from URL`, "#ECFDF5", "#065F46");
         } else {
@@ -195,7 +202,6 @@ function renderSellerItems(items, sellerId) {
         showStatusBar("Seller has no active listings", "#FEF2F2", "#991B1B");
         return;
     }
-    items.forEach(item => { itemStore.set(item.id, item); });
     renderCards(items);
     showStatusBar(`Seller's store: ${items.length} items (${sellerId})`, "#EEF2FF", "#3730A3");
 }
