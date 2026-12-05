@@ -245,7 +245,7 @@ async def batch_lookup(item_ids: list[str]) -> dict[str, dict]:
 
 
 def _extract_id(raw: dict) -> str:
-    return str(raw.get("item_id", raw.get("itemId", raw.get("id", ""))))
+    return str(raw.get("itemId", raw.get("item_id", raw.get("id", ""))))
 
 
 import re
@@ -272,69 +272,101 @@ def _parse_price(raw) -> float | None:
 def normalize_item(raw: dict) -> dict:
     data = raw.get("data", raw) if isinstance(raw, dict) else raw
 
+    # -- Images (memo23 uses "images" array + "imageUrl" single) --
     images = (
-        data.get("imageUrls")
-        or data.get("images")
+        data.get("images")
+        or data.get("imageUrls")
         or data.get("imageList")
         or data.get("picList")
         or data.get("pics")
         or []
     )
+    if not images and data.get("imageUrl"):
+        images = [data["imageUrl"]]
     if isinstance(images, list) and images:
         if isinstance(images[0], dict):
             images = [img.get("url", img.get("picUrl", "")) for img in images]
         images = [("https:" + u if u.startswith("//") else u) for u in images if u]
 
+    # -- Price (memo23 primary key: "priceCny", fallbacks for other schemas) --
     price = _parse_price(
-        data.get("price")
+        data.get("priceCny")
+        or data.get("price")
         or data.get("soldPrice")
         or data.get("oriPrice")
+        or data.get("originalPriceCny")
         or data.get("originalPrice")
         or data.get("priceText")
         or data.get("priceStr")
         or (data.get("detail", {}) or {}).get("price")
     )
 
+    # -- Status --
     status_raw = str(data.get("status", data.get("itemStatus", ""))).lower()
-    status = "sold" if any(k in status_raw for k in ("sold", "下架", "已卖出")) else "on_sale"
-
-    item_id = _extract_id(data)
-
-    seller_raw = data.get("seller", data.get("sellerInfo", {}))
-    if isinstance(seller_raw, dict):
-        seller = (
-            seller_raw.get("nick")
-            or seller_raw.get("nickname")
-            or seller_raw.get("sellerNick")
-            or seller_raw.get("userNick")
-            or seller_raw.get("seller_nick")
-            or seller_raw.get("sellerName")
-            or ""
-        )
-        location = (
-            seller_raw.get("area")
-            or seller_raw.get("location")
-            or seller_raw.get("city")
-            or data.get("city")
-            or data.get("area")
-            or data.get("location")
-            or ""
-        )
+    if not status_raw or status_raw == "none":
+        status = "on_sale"
+    elif any(k in status_raw for k in ("sold", "下架", "已卖出")):
+        status = "sold"
     else:
-        seller = str(seller_raw) if seller_raw else ""
-        location = data.get("city") or data.get("area") or data.get("location") or ""
+        status = "on_sale"
 
+    # -- Item ID (memo23 uses "itemId") --
+    item_id = str(
+        data.get("itemId")
+        or data.get("item_id")
+        or data.get("id")
+        or ""
+    )
+
+    # -- Seller (memo23 uses top-level "sellerName") --
+    seller = (
+        data.get("sellerName")
+        or data.get("sellerNick")
+        or data.get("userNick")
+        or data.get("seller_nick")
+        or ""
+    )
     if not seller:
-        seller = (
-            data.get("sellerNick")
-            or data.get("userNick")
-            or data.get("seller_nick")
-            or data.get("sellerName")
-            or ""
-        )
+        seller_raw = data.get("seller", data.get("sellerInfo", {}))
+        if isinstance(seller_raw, dict):
+            seller = (
+                seller_raw.get("nick")
+                or seller_raw.get("nickname")
+                or seller_raw.get("sellerNick")
+                or seller_raw.get("userNick")
+                or seller_raw.get("seller_nick")
+                or seller_raw.get("sellerName")
+                or ""
+            )
+        elif seller_raw:
+            seller = str(seller_raw)
 
-    condition = data.get("condition", "")
-    specs = data.get("specs", {})
+    # -- Location (memo23 uses top-level "location", "city", "province") --
+    location = (
+        data.get("location")
+        or data.get("city")
+        or data.get("district")
+        or data.get("province")
+        or data.get("area")
+        or ""
+    )
+
+    # -- Condition (memo23 uses "conditionLabel" in Chinese, "condition" in English) --
+    condition = data.get("conditionLabel") or data.get("condition") or ""
+
+    # -- Specs (memo23 returns array of strings in "specs") --
+    specs_raw = data.get("specs", {})
+    if isinstance(specs_raw, list):
+        specs = specs_raw
+    elif isinstance(specs_raw, dict) and specs_raw:
+        specs = specs_raw
+    else:
+        specs = None
+
+    # -- URL (memo23 provides "url" directly) --
+    url = data.get("url") or ""
+    if not url and item_id:
+        url = f"https://www.goofish.com/item?id={item_id}"
 
     result = {
         "id": item_id,
@@ -344,7 +376,7 @@ def normalize_item(raw: dict) -> dict:
         "seller": seller,
         "location": location,
         "status": status,
-        "url": f"https://www.goofish.com/item?id={item_id}" if item_id else "",
+        "url": url,
         "description": (
             data.get("desc")
             or data.get("description")

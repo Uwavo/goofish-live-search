@@ -44,7 +44,7 @@ def configured():
 # -- normalize_item --
 
 SAMPLE_ITEM = {
-    "id": "123456789012",
+    "itemId": "123456789012",
     "title": "iPhone 15 Pro 256GB",
     "price": "4599.00",
     "imageUrls": ["//img.alicdn.com/abc.jpg", "https://img2.example.com/def.jpg"],
@@ -54,6 +54,37 @@ SAMPLE_ITEM = {
     "desc": "Full box, good condition",
     "condition": "95新",
     "specs": {"storage": "256GB", "battery_health": "92%"},
+}
+
+MEMO23_ITEM = {
+    "itemId": "1101935591358",
+    "title": "LONGCHAMP珑骧 mini饺子包 深蓝配棕色",
+    "priceCny": 340,
+    "originalPriceCny": None,
+    "currency": "CNY",
+    "images": [
+        "https://img.alicdn.com/bao/uploaded/i1/O1CN01STnhRX.jpg",
+        "https://img.alicdn.com/bao/uploaded/i2/O1CN01abc.jpg",
+    ],
+    "imageUrl": "https://img.alicdn.com/bao/uploaded/i1/O1CN01STnhRX.jpg",
+    "sellerName": "草莓味的小橘子",
+    "sellerAvatarUrl": "https://img.alicdn.com/bao/uploaded/i3/avatar.jpg",
+    "sellerCreditLabel": "优秀",
+    "sellerBadges": ["卖家信用极好"],
+    "location": "云南",
+    "city": None,
+    "province": None,
+    "condition": "like new",
+    "conditionLabel": "几乎全新",
+    "freeShipping": True,
+    "status": None,
+    "url": "https://www.goofish.com/item?id=1101935591358",
+    "description": None,
+    "specs": ["LONGCHAMP/珑骧", "饺子包", "包邮"],
+    "tags": ["几乎全新", "LONGCHAMP/珑骧", "饺子包", "卖家信用极好", "包邮"],
+    "wantCount": 4,
+    "postedAt": "2026-11-29T04:51:21.000Z",
+    "searchKeyword": "longchamp",
 }
 
 
@@ -70,6 +101,46 @@ def test_normalize_item_basic():
     assert result["description"] == "Full box, good condition"
     assert result["condition"] == "95新"
     assert result["specs"]["storage"] == "256GB"
+
+
+def test_normalize_memo23_item():
+    result = ac.normalize_item(MEMO23_ITEM)
+    assert result["id"] == "1101935591358"
+    assert result["title"] == "LONGCHAMP珑骧 mini饺子包 深蓝配棕色"
+    assert result["price"] == 340.0
+    assert len(result["images"]) == 2
+    assert result["images"][0].startswith("https:")
+    assert result["seller"] == "草莓味的小橘子"
+    assert result["location"] == "云南"
+    assert result["status"] == "on_sale"
+    assert result["condition"] == "几乎全新"
+    assert result["url"] == "https://www.goofish.com/item?id=1101935591358"
+    assert result["source"] == "apify"
+    assert isinstance(result["specs"], list)
+    assert "饺子包" in result["specs"]
+
+
+def test_memo23_null_status_is_on_sale():
+    item = {**MEMO23_ITEM, "status": None}
+    assert ac.normalize_item(item)["status"] == "on_sale"
+
+
+def test_memo23_imageUrl_fallback():
+    item = {**MEMO23_ITEM}
+    item.pop("images")
+    result = ac.normalize_item(item)
+    assert len(result["images"]) == 1
+    assert result["images"][0] == "https://img.alicdn.com/bao/uploaded/i1/O1CN01STnhRX.jpg"
+
+
+def test_memo23_priceCny_int():
+    item = {**MEMO23_ITEM, "priceCny": 599}
+    assert ac.normalize_item(item)["price"] == 599.0
+
+
+def test_memo23_priceCny_float():
+    item = {**MEMO23_ITEM, "priceCny": 299.5}
+    assert ac.normalize_item(item)["price"] == 299.5
 
 
 def test_normalize_item_sold_status():
@@ -198,7 +269,7 @@ def test_sort_map_covers_ui_values():
 
 MOCK_SEARCH_RESPONSE = [
     SAMPLE_ITEM,
-    {**SAMPLE_ITEM, "id": "999", "title": "MacBook"},
+    {**SAMPLE_ITEM, "itemId": "999", "title": "MacBook"},
 ]
 
 

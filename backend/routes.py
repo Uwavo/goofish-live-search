@@ -81,7 +81,7 @@ async def search(
     publish_days: int | None = Query(None),
     no_cache: bool = Query(False),
 ):
-    key = cache_key("search_v6", {
+    key = cache_key("search_v7", {
         "q": q, "page": page, "include_sold": include_sold, "cat": category,
         "min": min_price, "max": max_price, "sort": sort, "spam": filter_spam,
         "personal": personal_only, "freeship": free_shipping,
