@@ -230,6 +230,29 @@ async def batch_lookup(item_ids: list[str]) -> dict[str, dict]:
         return {}
 
 
+async def seller_items(seller_id: str, max_items: int = 30) -> list[dict] | None:
+    if not is_configured():
+        return None
+    try:
+        async with httpx.AsyncClient(timeout=15) as client:
+            resp = await client.get(
+                f"https://{RAPIDAPI_HOST}/v1/goofish/seller",
+                params={"user_id": seller_id, "page_size": str(max_items)},
+                headers=_headers(),
+            )
+        if resp.status_code == 200:
+            _increment_calls()
+            raw = resp.json()
+            items_raw = raw.get("data", {}).get("items", raw.get("items", []))
+            if isinstance(items_raw, list):
+                return [normalize_item(it) for it in items_raw]
+        log.warning("RapidAPI seller %s: HTTP %d", seller_id, resp.status_code)
+        return None
+    except Exception as e:
+        log.warning("RapidAPI seller error: %s", e)
+        return None
+
+
 def _extract_id(raw: dict) -> str:
     return str(raw.get("item_id", raw.get("itemId", raw.get("id", ""))))
 

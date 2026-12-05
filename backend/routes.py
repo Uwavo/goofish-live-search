@@ -33,6 +33,7 @@ from backend.rapidapi_client import (
     get_status as rapidapi_get_status,
     is_configured as rapidapi_is_configured,
     search_listings as rapidapi_search,
+    seller_items as rapidapi_seller_items,
     set_api_key as rapidapi_set_key,
     set_page_size as rapidapi_set_page_size,
 )
@@ -404,12 +405,19 @@ async def seller_store(seller_id: str):
 
 
 async def _seller_lookup(seller_id: str):
-    key = cache_key("seller_v1", {"sid": seller_id})
+    key = cache_key("seller_v2", {"sid": seller_id})
     cached = get_cached(key)
     if cached is not None:
         return {"type": "seller", "seller_id": seller_id, "items": cached}
-    seller_url = f"https://www.goofish.com/people/{seller_id}"
-    items = await apify_seller_storefront(seller_url, max_items=40)
+
+    items = None
+    # Priority 1: RapidAPI dedicated seller endpoint
+    if rapidapi_is_configured():
+        items = await rapidapi_seller_items(seller_id, max_items=30)
+    # Priority 2: Apify with seller page URL (startUrls)
+    if not items and apify_is_configured():
+        seller_url = f"https://www.goofish.com/people/{seller_id}"
+        items = await apify_seller_storefront(seller_url, max_items=40)
     if not items:
         raise HTTPException(status_code=404, detail="Seller storefront not found or empty")
     saved = get_saved_ids()

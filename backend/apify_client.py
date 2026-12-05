@@ -251,7 +251,7 @@ async def lookup_url(url: str) -> list[dict] | None:
         async with httpx.AsyncClient(timeout=60) as client:
             resp = await client.post(
                 APIFY_RUN_URL,
-                json={"startUrls": [url], "maxItems": 1},
+                json={"startUrls": [{"url": url}], "maxItems": 1},
                 headers=_headers(),
             )
         if resp.status_code in (200, 201):
@@ -274,7 +274,10 @@ async def seller_storefront(seller_url: str, max_items: int = 40) -> list[dict] 
         async with httpx.AsyncClient(timeout=90) as client:
             resp = await client.post(
                 APIFY_RUN_URL,
-                json={"startUrls": [seller_url], "maxItems": max_items},
+                json={
+                    "startUrls": [{"url": seller_url}],
+                    "maxItems": max_items,
+                },
                 headers=_headers(),
             )
         if resp.status_code in (200, 201):

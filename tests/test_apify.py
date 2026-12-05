@@ -538,6 +538,29 @@ def test_detect_seller_personal_url():
     assert v == "abc123"
 
 
+# -- seller_storefront uses startUrls not keywords --
+
+def test_seller_storefront_no_keyword(configured):
+    mock_resp = MagicMock()
+    mock_resp.status_code = 201
+    mock_resp.json.return_value = [MEMO23_ITEM]
+
+    with patch("httpx.AsyncClient") as MockClient:
+        mock_client = AsyncMock()
+        mock_client.post.return_value = mock_resp
+        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+        mock_client.__aexit__ = AsyncMock(return_value=False)
+        MockClient.return_value = mock_client
+
+        run(ac.seller_storefront("https://www.goofish.com/people/abc123", max_items=10))
+
+    call_kwargs = mock_client.post.call_args
+    payload = call_kwargs.kwargs.get("json", call_kwargs[1].get("json", {}))
+    assert "keywords" not in payload, "seller_storefront must not send keywords"
+    assert payload["startUrls"] == [{"url": "https://www.goofish.com/people/abc123"}]
+    assert payload["maxItems"] == 10
+
+
 # -- seller_id in normalize_item --
 
 def test_normalize_memo23_seller_id():
