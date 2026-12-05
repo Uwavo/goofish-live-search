@@ -92,6 +92,49 @@ def test_normalize_item_numeric_price():
     assert ac.normalize_item(item)["price"] == 1200.0
 
 
+def test_normalize_item_price_yen_symbol():
+    item = {**SAMPLE_ITEM, "price": "¥299.00"}
+    assert ac.normalize_item(item)["price"] == 299.0
+
+
+def test_normalize_item_price_fullwidth_yen():
+    item = {**SAMPLE_ITEM, "price": "￥1,299.00"}
+    assert ac.normalize_item(item)["price"] == 1299.0
+
+
+def test_normalize_item_price_yuan_suffix():
+    item = {**SAMPLE_ITEM, "price": "125元"}
+    assert ac.normalize_item(item)["price"] == 125.0
+
+
+def test_normalize_item_soldPrice_fallback():
+    item = {**SAMPLE_ITEM}
+    item.pop("price", None)
+    item["soldPrice"] = "388.00"
+    assert ac.normalize_item(item)["price"] == 388.0
+
+
+def test_normalize_item_oriPrice_fallback():
+    item = {**SAMPLE_ITEM}
+    item.pop("price", None)
+    item["oriPrice"] = 599
+    assert ac.normalize_item(item)["price"] == 599.0
+
+
+def test_normalize_item_detail_nested_price():
+    item = {**SAMPLE_ITEM}
+    item.pop("price", None)
+    item["detail"] = {"price": "¥450.00"}
+    assert ac.normalize_item(item)["price"] == 450.0
+
+
+def test_normalize_item_priceText_fallback():
+    item = {**SAMPLE_ITEM}
+    item.pop("price", None)
+    item["priceText"] = "￥88"
+    assert ac.normalize_item(item)["price"] == 88.0
+
+
 def test_normalize_item_nested_data():
     item = {"data": SAMPLE_ITEM}
     result = ac.normalize_item(item)

@@ -89,6 +89,7 @@ async function doSearch(append = false) {
     if (document.getElementById("filterPersonal").checked) params.set("personal_only", "true");
     if (document.getElementById("filterFreeShip").checked) params.set("free_shipping", "true");
     if (document.getElementById("filterBrandNew").checked) params.set("brand_new", "true");
+    if (document.getElementById("filterNoCache").checked) params.set("no_cache", "true");
 
     try {
         const res = await fetch(`/api/search?${params}`);

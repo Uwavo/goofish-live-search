@@ -248,6 +248,27 @@ def _extract_id(raw: dict) -> str:
     return str(raw.get("item_id", raw.get("itemId", raw.get("id", ""))))
 
 
+import re
+
+_PRICE_STRIP_RE = re.compile(r"[¥￥,\s 元]")
+
+
+def _parse_price(raw) -> float | None:
+    if raw is None:
+        return None
+    if isinstance(raw, (int, float)):
+        return float(raw)
+    if isinstance(raw, str):
+        cleaned = _PRICE_STRIP_RE.sub("", raw)
+        if not cleaned:
+            return None
+        try:
+            return float(cleaned)
+        except ValueError:
+            return None
+    return None
+
+
 def normalize_item(raw: dict) -> dict:
     data = raw.get("data", raw) if isinstance(raw, dict) else raw
 
@@ -264,16 +285,15 @@ def normalize_item(raw: dict) -> dict:
             images = [img.get("url", img.get("picUrl", "")) for img in images]
         images = [("https:" + u if u.startswith("//") else u) for u in images if u]
 
-    price = data.get("price", data.get("soldPrice", data.get("originalPrice")))
-    if isinstance(price, str):
-        try:
-            price = float(price.replace(",", "").replace("¥", "").replace("￥", "").strip())
-        except ValueError:
-            price = None
-    elif isinstance(price, (int, float)):
-        price = float(price)
-    else:
-        price = None
+    price = _parse_price(
+        data.get("price")
+        or data.get("soldPrice")
+        or data.get("oriPrice")
+        or data.get("originalPrice")
+        or data.get("priceText")
+        or data.get("priceStr")
+        or (data.get("detail", {}) or {}).get("price")
+    )
 
     status_raw = str(data.get("status", data.get("itemStatus", ""))).lower()
     status = "sold" if any(k in status_raw for k in ("sold", "下架", "已卖出")) else "on_sale"

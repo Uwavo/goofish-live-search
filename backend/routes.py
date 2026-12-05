@@ -79,16 +79,18 @@ async def search(
     brand_new: bool = Query(False),
     inspected_only: bool = Query(False),
     publish_days: int | None = Query(None),
+    no_cache: bool = Query(False),
 ):
-    key = cache_key("search_v5", {
+    key = cache_key("search_v6", {
         "q": q, "page": page, "include_sold": include_sold, "cat": category,
         "min": min_price, "max": max_price, "sort": sort, "spam": filter_spam,
         "personal": personal_only, "freeship": free_shipping,
         "new": brand_new, "inspected": inspected_only, "pubdays": publish_days,
     })
-    cached = get_cached(key)
-    if cached is not None:
-        return _build_response(cached, q, q, page)
+    if not no_cache:
+        cached = get_cached(key)
+        if cached is not None:
+            return _build_response(cached, q, q, page)
 
     translated = translate_query(q)
 
