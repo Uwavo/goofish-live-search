@@ -73,6 +73,7 @@
         /* Source badge */
         .source-live { background: rgba(16,185,129,0.1); color: #059669; }
         .source-apify { background: rgba(9,177,186,0.1); color: #078F96; }
+        .source-rapidapi { background: rgba(79,70,229,0.1); color: #4F46E5; }
         .source-index { background: rgba(107,114,128,0.1); color: #6B7280; }
 
         /* Login page */
@@ -293,6 +294,24 @@
                         </div>
                         <div class="flex items-center gap-4 text-xs text-gray-500 pt-1">
                             <span>API Calls Today: <strong id="apifyCallsToday">0</strong></span>
+                        </div>
+                    </div>
+
+                    <div class="bg-white rounded-xl p-5 border border-gray-200 space-y-4">
+                        <div class="flex items-center justify-between">
+                            <h3 class="text-base font-semibold text-gray-800">RapidAPI (Optional Boost)</h3>
+                            <span id="rapidapiBadge" class="text-xs font-medium px-2 py-0.5 rounded-full bg-gray-100 text-gray-500">Not Set</span>
+                        </div>
+                        <p class="text-xs text-gray-500">Add a RapidAPI key to fetch 10 extra listings per search alongside Apify. Both run in parallel and results are deduplicated.</p>
+                        <div>
+                            <label class="text-sm font-medium text-gray-700 block mb-1">RapidAPI Key</label>
+                            <div class="flex gap-2">
+                                <input id="rapidapiKeyInput" type="password" placeholder="Paste your RapidAPI key..." class="flex-1 px-3 py-2 border border-gray-300 rounded-lg text-sm">
+                                <button id="rapidapiSaveBtn" class="px-4 py-2 bg-indigo-600 text-white rounded-lg text-sm hover:bg-indigo-700 transition-colors">Save</button>
+                            </div>
+                        </div>
+                        <div class="flex justify-between text-xs text-gray-500">
+                            <span>API Calls Today: <strong id="rapidapiCallsToday">0</strong></span>
                         </div>
                     </div>
 

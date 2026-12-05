@@ -26,7 +26,17 @@ from backend.apify_client import (
     set_api_token as apify_set_token,
     set_max_items as apify_set_max_items,
 )
+from backend.rapidapi_client import (
+    get_item_detail as rapidapi_get_detail,
+    get_status as rapidapi_get_status,
+    is_configured as rapidapi_is_configured,
+    search_listings as rapidapi_search,
+    set_api_key as rapidapi_set_key,
+    set_page_size as rapidapi_set_page_size,
+)
 from backend.translator import translate_query
+
+import asyncio
 
 router = APIRouter(prefix="/api")
 
@@ -81,7 +91,7 @@ async def search(
     publish_days: int | None = Query(None),
     no_cache: bool = Query(False),
 ):
-    key = cache_key("search_v7", {
+    key = cache_key("search_v8", {
         "q": q, "page": page, "include_sold": include_sold, "cat": category,
         "min": min_price, "max": max_price, "sort": sort, "spam": filter_spam,
         "personal": personal_only, "freeship": free_shipping,
@@ -109,22 +119,39 @@ async def search(
         if items:
             source = "goofish_live"
 
-    # Priority 2: Apify search (real images, exact prices, native filters)
-    if not items and apify_is_configured():
-        items = await apify_search(
-            q,
-            page=page,
-            min_price=min_price,
-            max_price=max_price,
-            sort=sort,
-            personal_only=personal_only,
-            free_shipping=free_shipping,
-            brand_new=brand_new,
-            inspected_only=inspected_only,
+    # Priority 2: Dual API search (Apify + RapidAPI in parallel, deduplicated)
+    if not items:
+        api_kwargs = dict(
+            min_price=min_price, max_price=max_price, sort=sort,
+            personal_only=personal_only, free_shipping=free_shipping,
+            brand_new=brand_new, inspected_only=inspected_only,
             publish_days=publish_days,
         )
-        if items:
-            source = "apify"
+        coros = []
+        if apify_is_configured():
+            coros.append(apify_search(q, page=page, **api_kwargs))
+        if rapidapi_is_configured():
+            coros.append(rapidapi_search(q, page=page, **api_kwargs))
+        if coros:
+            results = await asyncio.gather(*coros, return_exceptions=True)
+            merged: dict[str, dict] = {}
+            for r in results:
+                if isinstance(r, (Exception, type(None))):
+                    continue
+                for item in r:
+                    iid = item.get("id", "")
+                    if not iid:
+                        continue
+                    existing = merged.get(iid)
+                    if existing is None:
+                        merged[iid] = item
+                    elif not existing.get("price") and item.get("price"):
+                        merged[iid] = item
+                    elif not existing.get("images") and item.get("images"):
+                        merged[iid] = item
+            if merged:
+                items = list(merged.values())
+                source = "apify" if apify_is_configured() else "rapidapi"
 
     # Priority 3: Bing discovery (free, no images)
     if not items:
@@ -181,6 +208,7 @@ def _build_response(items, q, translated, page):
         "session": get_session_status(),
         "rate": CNY_TO_GBP_RATE,
         "apify": apify_get_status(),
+        "rapidapi": rapidapi_get_status(),
     }
 
 
@@ -286,9 +314,33 @@ async def apify_settings(req: ApifyTokenRequest, x_requested_with: Optional[str]
     return apify_get_status()
 
 
+# ── RapidAPI Settings ──
+
+@router.get("/rapidapi/status")
+async def rapidapi_status():
+    return rapidapi_get_status()
+
+
+class RapidApiKeyRequest(BaseModel):
+    key: str | None = Field(None, max_length=200)
+    page_size: int | None = Field(None, ge=1, le=30)
+
+
+@router.post("/rapidapi/settings")
+async def rapidapi_settings(req: RapidApiKeyRequest, x_requested_with: Optional[str] = Header(None)):
+    _require_xhr(x_requested_with)
+    if req.key is not None:
+        rapidapi_set_key(req.key)
+    if req.page_size is not None:
+        rapidapi_set_page_size(req.page_size)
+    return rapidapi_get_status()
+
+
 @router.get("/item/{item_id}/detail")
 async def item_detail(item_id: str):
     detail = await apify_get_detail(item_id)
+    if not detail:
+        detail = await rapidapi_get_detail(item_id)
     if detail:
         return detail
     raise HTTPException(status_code=404, detail="Item detail not available")

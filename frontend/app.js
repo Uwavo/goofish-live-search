@@ -132,10 +132,11 @@ async function doSearch(append = false) {
             wrap.classList.add("hidden");
         }
 
-        const srcMap = { goofish_live: "Live Goofish", apify: "Apify", bing_search: "Web Index" };
+        const srcMap = { goofish_live: "Live Goofish", apify: "Apify", rapidapi: "RapidAPI", bing_search: "Web Index" };
         const srcLabel = srcMap[data.items[0]?.source] || "Web Index";
         showStatusBar(`Found ${loaded} listings via ${srcLabel}`, "#ECFDF5", "#065F46");
         if (data.apify) updateApifyUI(data.apify);
+        if (data.rapidapi) updateRapidApiUI(data.rapidapi);
     } catch (err) {
         results.innerHTML = "";
         showStatusBar(`Error: ${err.message}`, "#FEF2F2", "#991B1B");
@@ -153,8 +154,8 @@ function createCard(item, showGBP) {
     const priceCNY = item.price != null ? `¥${formatNum(item.price)}` : "";
     const priceGBP = showGBP && item.price != null ? `~£${formatNum(item.price * cnyGbpRate)}` : "";
     const isSaved = item.saved ? "saved" : "";
-    const srcClass = item.source === "goofish_live" ? "source-live" : item.source === "apify" ? "source-apify" : "source-index";
-    const srcText = item.source === "goofish_live" ? "Live" : item.source === "apify" ? "Apify" : "Index";
+    const srcClass = item.source === "goofish_live" ? "source-live" : item.source === "apify" ? "source-apify" : item.source === "rapidapi" ? "source-rapidapi" : "source-index";
+    const srcText = item.source === "goofish_live" ? "Live" : item.source === "apify" ? "Apify" : item.source === "rapidapi" ? "API" : "Index";
 
     // Image container
     const imgWrap = document.createElement("div");
@@ -620,3 +621,46 @@ async function saveApifyMaxItems() {
 }
 
 loadApifyStatus();
+
+// ── RapidAPI UI ──
+
+function updateRapidApiUI(status) {
+    const badge = document.getElementById("rapidapiBadge");
+    const calls = document.getElementById("rapidapiCallsToday");
+    if (!badge) return;
+    if (status.active) {
+        badge.textContent = "Active";
+        badge.className = "text-xs font-medium px-2 py-0.5 rounded-full bg-green-100 text-green-700";
+    } else {
+        badge.textContent = "Not Set";
+        badge.className = "text-xs font-medium px-2 py-0.5 rounded-full bg-gray-100 text-gray-500";
+    }
+    if (calls) calls.textContent = status.calls_today || 0;
+}
+
+async function loadRapidApiStatus() {
+    try {
+        const res = await fetch("/api/rapidapi/status");
+        if (res.ok) updateRapidApiUI(await res.json());
+    } catch {}
+}
+
+async function saveRapidApiKey() {
+    const input = document.getElementById("rapidapiKeyInput");
+    if (!input) return;
+    try {
+        const res = await fetch("/api/rapidapi/settings", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "X-Requested-With": "XMLHttpRequest" },
+            body: JSON.stringify({ key: input.value.trim() }),
+        });
+        if (res.ok) {
+            const status = await res.json();
+            updateRapidApiUI(status);
+            input.value = "";
+        }
+    } catch {}
+}
+
+document.getElementById("rapidapiSaveBtn")?.addEventListener("click", saveRapidApiKey);
+loadRapidApiStatus();
