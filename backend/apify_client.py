@@ -1,7 +1,7 @@
-"""Apify Goofish/Xianyu client for Guest Mode enrichment.
+"""Apify Goofish/Xianyu client using Zen Studio actors.
 
-Uses the memo23~goofish-xianyu-scraper actor via Apify's synchronous
-run-sync-get-dataset-items REST endpoint.  No heavy SDK — just httpx.
+Three dedicated actors for search, item detail, and seller storefronts.
+No heavy SDK — just httpx against Apify's sync run endpoint.
 """
 import json
 import logging
@@ -13,10 +13,15 @@ import httpx
 
 log = logging.getLogger(__name__)
 
-ACTOR_ID = "memo23~goofish-xianyu-scraper"
-APIFY_RUN_URL = (
-    f"https://api.apify.com/v2/acts/{ACTOR_ID}/run-sync-get-dataset-items"
-)
+ACTOR_SEARCH = "zen-studio~goofish-xianyu-search-scraper"
+ACTOR_ITEM = "zen-studio~goofish-xianyu-item-detail-scraper"
+ACTOR_SELLER = "zen-studio~goofish-xianyu-seller-scraper"
+
+_APIFY_BASE = "https://api.apify.com/v2/acts"
+
+
+def _run_url(actor_id: str) -> str:
+    return f"{_APIFY_BASE}/{actor_id}/run-sync-get-dataset-items"
 
 _api_token: str | None = None
 _calls_today: int = 0
@@ -28,16 +33,16 @@ SETTINGS_PATH = os.path.join(
 )
 
 SORT_MAP = {
-    "relevance": "default",
-    "price_asc": "price_asc",
-    "price_desc": "price_desc",
-    "deal": "default",
+    "relevance": "relevance",
+    "price_asc": "priceAsc",
+    "price_desc": "priceDesc",
+    "deal": "relevance",
     "newest": "newest",
-    "popularity": "default",
-    "credit": "default",
-    "priceDrop": "default",
-    "priceAsc": "price_asc",
-    "priceDesc": "price_desc",
+    "popularity": "relevance",
+    "credit": "credit",
+    "priceDrop": "priceDrop",
+    "priceAsc": "priceAsc",
+    "priceDesc": "priceDesc",
 }
 
 
@@ -134,6 +139,16 @@ def _headers() -> dict:
     }
 
 
+def _parse_response(resp) -> list[dict]:
+    """Extract items list from Apify sync run response."""
+    items_raw = resp.json()
+    if isinstance(items_raw, dict):
+        items_raw = items_raw.get("items", items_raw.get("data", items_raw.get("results", [])))
+    if not isinstance(items_raw, list):
+        return []
+    return items_raw
+
+
 async def search_listings(
     keyword: str,
     *,
@@ -152,29 +167,36 @@ async def search_listings(
         return None
 
     payload: dict = {
-        "keywords": [keyword],
+        "keyword": keyword,
         "maxItems": _max_items,
+        "detailLevel": "summary",
     }
+    sort_val = SORT_MAP.get(sort, "relevance")
+    payload["sortBy"] = sort_val
     if min_price is not None:
-        payload["minPrice"] = int(min_price)
+        payload["priceMin"] = int(min_price)
     if max_price is not None:
-        payload["maxPrice"] = int(max_price)
-    sort_val = SORT_MAP.get(sort, "default")
-    if sort_val != "default":
-        payload["sort"] = sort_val
+        payload["priceMax"] = int(max_price)
+    if publish_days is not None:
+        payload["publishedWithinDays"] = str(publish_days)
+    quick_filters = []
     if personal_only:
-        payload["personalOnly"] = True
+        quick_filters.append("filterPersonal")
     if free_shipping:
-        payload["freeShipping"] = True
+        quick_filters.append("filterFreePostage")
     if brand_new:
-        payload["condition"] = "brand_new"
+        quick_filters.append("filterNew")
+    if inspected_only:
+        quick_filters.append("inspectedPhone")
+    if quick_filters:
+        payload["quickFilters"] = quick_filters
     if region:
-        payload["region"] = region
+        payload["regionIds"] = [region]
 
     try:
-        async with httpx.AsyncClient(timeout=60) as client:
+        async with httpx.AsyncClient(timeout=90) as client:
             resp = await client.post(
-                APIFY_RUN_URL,
+                _run_url(ACTOR_SEARCH),
                 json=payload,
                 headers=_headers(),
             )
@@ -183,113 +205,144 @@ async def search_listings(
             return None
         if resp.status_code in (200, 201):
             _increment_calls()
-            items_raw = resp.json()
-            if isinstance(items_raw, dict):
-                items_raw = items_raw.get("items", items_raw.get("data", items_raw.get("results", [])))
-            if not isinstance(items_raw, list):
-                items_raw = []
-            return [normalize_item(it) for it in items_raw]
+            return [normalize_item(it) for it in _parse_response(resp)]
         log.warning("Apify search: HTTP %d", resp.status_code)
         return None
     except Exception as e:
-        log.warning("Apify search error: %s", e)
+        log.warning("Apify search error: %s: %s", type(e).__name__, e)
         return None
 
 
 async def get_item_detail(item_id: str) -> dict | None:
-    if not is_configured():
-        return None
-    try:
-        async with httpx.AsyncClient(timeout=60) as client:
-            resp = await client.post(
-                APIFY_RUN_URL,
-                json={"itemIds": [item_id], "maxItems": 1},
-                headers=_headers(),
-            )
-        if resp.status_code in (200, 201):
-            _increment_calls()
-            items = resp.json()
-            if isinstance(items, dict):
-                items = items.get("items", items.get("data", []))
-            if isinstance(items, list) and items:
-                return normalize_item(items[0])
-        log.warning("Apify item detail %s: HTTP %d", item_id, resp.status_code)
-        return None
-    except Exception as e:
-        log.warning("Apify item detail error: %s", e)
-        return None
-
-
-async def batch_lookup(item_ids: list[str]) -> dict[str, dict]:
-    if not is_configured() or not item_ids:
-        return {}
-    try:
-        async with httpx.AsyncClient(timeout=60) as client:
-            resp = await client.post(
-                APIFY_RUN_URL,
-                json={"itemIds": item_ids, "maxItems": len(item_ids)},
-                headers=_headers(),
-            )
-        if resp.status_code in (200, 201):
-            _increment_calls()
-            items_raw = resp.json()
-            if isinstance(items_raw, dict):
-                items_raw = items_raw.get("items", items_raw.get("data", []))
-            if isinstance(items_raw, list):
-                return {str(_extract_id(it)): normalize_item(it) for it in items_raw}
-        log.warning("Apify batch: HTTP %d", resp.status_code)
-        return {}
-    except Exception as e:
-        log.warning("Apify batch error: %s", e)
-        return {}
-
-
-async def lookup_url(url: str) -> list[dict] | None:
-    if not is_configured():
-        return None
-    try:
-        async with httpx.AsyncClient(timeout=60) as client:
-            resp = await client.post(
-                APIFY_RUN_URL,
-                json={"startUrls": [{"url": url}], "maxItems": 1},
-                headers=_headers(),
-            )
-        if resp.status_code in (200, 201):
-            _increment_calls()
-            items_raw = resp.json()
-            if isinstance(items_raw, dict):
-                items_raw = items_raw.get("items", items_raw.get("data", []))
-            if isinstance(items_raw, list):
-                return [normalize_item(it) for it in items_raw]
-        return None
-    except Exception as e:
-        log.warning("Apify URL lookup error: %s", e)
-        return None
-
-
-async def seller_storefront(seller_url: str, max_items: int = 40) -> list[dict] | None:
+    """Fetch full item detail via zen-studio item detail actor."""
     if not is_configured():
         return None
     try:
         async with httpx.AsyncClient(timeout=90) as client:
             resp = await client.post(
-                APIFY_RUN_URL,
+                _run_url(ACTOR_ITEM),
+                json={"startUrls": [str(item_id)]},
+                headers=_headers(),
+            )
+        if resp.status_code in (200, 201):
+            _increment_calls()
+            items = _parse_response(resp)
+            if items:
+                return normalize_item(items[0])
+        log.warning("Apify item detail %s: HTTP %d", item_id, resp.status_code)
+        return None
+    except Exception as e:
+        log.warning("Apify item detail error: %s: %s", type(e).__name__, e)
+        return None
+
+
+async def batch_lookup(item_ids: list[str]) -> dict[str, dict]:
+    """Batch lookup via item detail actor (accepts multiple IDs)."""
+    if not is_configured() or not item_ids:
+        return {}
+    try:
+        async with httpx.AsyncClient(timeout=90) as client:
+            resp = await client.post(
+                _run_url(ACTOR_ITEM),
+                json={"startUrls": [str(iid) for iid in item_ids]},
+                headers=_headers(),
+            )
+        if resp.status_code in (200, 201):
+            _increment_calls()
+            items_raw = _parse_response(resp)
+            return {str(_extract_id(it)): normalize_item(it) for it in items_raw}
+        log.warning("Apify batch: HTTP %d", resp.status_code)
+        return {}
+    except Exception as e:
+        log.warning("Apify batch error: %s: %s", type(e).__name__, e)
+        return {}
+
+
+async def lookup_url(url: str) -> list[dict] | None:
+    """Look up item by URL via the item detail actor."""
+    if not is_configured():
+        return None
+    try:
+        async with httpx.AsyncClient(timeout=90) as client:
+            resp = await client.post(
+                _run_url(ACTOR_ITEM),
+                json={"startUrls": [url]},
+                headers=_headers(),
+            )
+        if resp.status_code in (200, 201):
+            _increment_calls()
+            items = _parse_response(resp)
+            return [normalize_item(it) for it in items] if items else None
+        return None
+    except Exception as e:
+        log.warning("Apify URL lookup error: %s: %s", type(e).__name__, e)
+        return None
+
+
+async def seller_storefront(seller_id: str, max_items: int = 50) -> dict | None:
+    """Fetch seller profile + listings via zen-studio seller actor.
+    Returns {"profile": {...}, "items": [...]} or None."""
+    if not is_configured():
+        return None
+    try:
+        async with httpx.AsyncClient(timeout=120) as client:
+            resp = await client.post(
+                _run_url(ACTOR_SELLER),
                 json={
-                    "startUrls": [{"url": seller_url}],
-                    "maxItems": max_items,
+                    "sellerInputs": [str(seller_id)],
+                    "includeListings": True,
+                    "includeReviews": False,
+                    "deepListings": True,
+                    "maxListings": max_items,
+                    "maxReviews": 0,
                 },
                 headers=_headers(),
             )
         if resp.status_code in (200, 201):
             _increment_calls()
-            items_raw = resp.json()
-            if isinstance(items_raw, dict):
-                items_raw = items_raw.get("items", items_raw.get("data", []))
-            if isinstance(items_raw, list):
-                return [normalize_item(it) for it in items_raw]
+            rows = _parse_response(resp)
+            if not rows:
+                return None
+            profile_row = rows[0] if rows else {}
+            seller_info = profile_row.get("seller", profile_row)
+            if not isinstance(seller_info, dict):
+                seller_info = profile_row
+            profile = {
+                "seller_id": str(seller_info.get("userId") or seller_info.get("sellerId") or seller_info.get("id") or seller_id),
+                "name": seller_info.get("nick") or seller_info.get("nickname") or seller_info.get("sellerNick") or seller_info.get("userName") or "",
+                "avatar": seller_info.get("avatar") or seller_info.get("headIcon") or seller_info.get("headUrl") or "",
+                "bio": seller_info.get("desc") or seller_info.get("bio") or seller_info.get("signature") or "",
+                "location": seller_info.get("area") or seller_info.get("location") or seller_info.get("city") or "",
+                "credit": str(seller_info.get("creditLevel") or seller_info.get("credit") or seller_info.get("zhimaCredit") or ""),
+                "total_items": 0,
+            }
+            if profile["avatar"] and profile["avatar"].startswith("//"):
+                profile["avatar"] = "https:" + profile["avatar"]
+            # Collect item rows (deepListings returns them as separate rows)
+            items = []
+            for row in rows:
+                if row.get("itemId") or row.get("id") or row.get("title"):
+                    normalized = normalize_item(row)
+                    if normalized.get("id") and normalized.get("title"):
+                        items.append(normalized)
+            # Also check nested listings array
+            for row in rows:
+                for li in row.get("listings", []):
+                    normalized = normalize_item(li)
+                    if normalized.get("id") and normalized.get("title"):
+                        items.append(normalized)
+            seen = set()
+            unique = []
+            for it in items:
+                if it["id"] not in seen:
+                    seen.add(it["id"])
+                    unique.append(it)
+            profile["total_items"] = len(unique)
+            return {"profile": profile, "items": unique}
+        log.warning("Apify seller %s: HTTP %d", seller_id, resp.status_code)
         return None
     except Exception as e:
-        log.warning("Apify seller storefront error: %s", e)
+        log.warning("Apify seller error: %s: %s", type(e).__name__, e)
         return None
 
 

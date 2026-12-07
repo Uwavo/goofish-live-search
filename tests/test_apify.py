@@ -247,11 +247,15 @@ def test_is_configured_true(configured):
 
 # -- URL and auth constants --
 
-def test_actor_id_uses_tilde():
-    assert "memo23~goofish-xianyu-scraper" in ac.APIFY_RUN_URL
+def test_actor_ids_use_zen_studio():
+    assert "zen-studio~goofish-xianyu-search-scraper" == ac.ACTOR_SEARCH
+    assert "zen-studio~goofish-xianyu-item-detail-scraper" == ac.ACTOR_ITEM
+    assert "zen-studio~goofish-xianyu-seller-scraper" == ac.ACTOR_SELLER
 
-def test_endpoint_is_run_sync_get_dataset_items():
-    assert ac.APIFY_RUN_URL.endswith("/run-sync-get-dataset-items")
+def test_run_url_is_sync_get_dataset_items():
+    url = ac._run_url(ac.ACTOR_SEARCH)
+    assert "run-sync-get-dataset-items" in url
+    assert "zen-studio~goofish-xianyu-search-scraper" in url
 
 def test_headers_use_bearer_auth(configured):
     h = ac._headers()
@@ -296,15 +300,16 @@ def test_search_success(configured):
 
     call_args = mock_client.post.call_args
     url = call_args.args[0] if call_args.args else call_args.kwargs.get("url", "")
-    assert "memo23~goofish-xianyu-scraper" in url
+    assert "zen-studio~goofish-xianyu-search-scraper" in url
     assert "run-sync-get-dataset-items" in url
     headers = call_args.kwargs.get("headers", {})
     assert headers.get("Authorization", "").startswith("Bearer ")
     assert "token=" not in url
     payload = call_args.kwargs.get("json") or call_args[1].get("json")
-    assert payload["keywords"] == ["iphone 15"]
-    assert payload["minPrice"] == 1000
-    assert payload["maxPrice"] == 5000
+    assert payload["keyword"] == "iphone 15"
+    assert payload["priceMin"] == 1000
+    assert payload["priceMax"] == 5000
+    assert payload["sortBy"] == "priceAsc"
 
 
 def test_search_fallback_on_401(configured):
@@ -538,9 +543,9 @@ def test_detect_seller_personal_url():
     assert v == "abc123"
 
 
-# -- seller_storefront uses startUrls not keywords --
+# -- seller_storefront uses sellerInputs --
 
-def test_seller_storefront_no_keyword(configured):
+def test_seller_storefront_uses_seller_actor(configured):
     mock_resp = MagicMock()
     mock_resp.status_code = 201
     mock_resp.json.return_value = [MEMO23_ITEM]
@@ -552,13 +557,16 @@ def test_seller_storefront_no_keyword(configured):
         mock_client.__aexit__ = AsyncMock(return_value=False)
         MockClient.return_value = mock_client
 
-        run(ac.seller_storefront("https://www.goofish.com/people/abc123", max_items=10))
+        run(ac.seller_storefront("abc123", max_items=10))
 
     call_kwargs = mock_client.post.call_args
+    url = call_kwargs.args[0] if call_kwargs.args else call_kwargs.kwargs.get("url", "")
+    assert "zen-studio~goofish-xianyu-seller-scraper" in url
     payload = call_kwargs.kwargs.get("json", call_kwargs[1].get("json", {}))
-    assert "keywords" not in payload, "seller_storefront must not send keywords"
-    assert payload["startUrls"] == [{"url": "https://www.goofish.com/people/abc123"}]
-    assert payload["maxItems"] == 10
+    assert "keywords" not in payload
+    assert payload["sellerInputs"] == ["abc123"]
+    assert payload["maxListings"] == 10
+    assert payload["includeReviews"] is False
 
 
 # -- seller_id in normalize_item --

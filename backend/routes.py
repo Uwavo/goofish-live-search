@@ -104,7 +104,7 @@ async def search(
     publish_days: int | None = Query(None),
     no_cache: bool = Query(False),
 ):
-    pool_key = cache_key("search_v10", {
+    pool_key = cache_key("search_v11", {
         "q": q, "include_sold": include_sold, "cat": category,
         "min": min_price, "max": max_price, "sort": sort, "spam": filter_spam,
         "personal": personal_only, "freeship": free_shipping,
@@ -484,7 +484,7 @@ async def seller_store(
 
 
 async def _seller_lookup(seller_id: str, *, offset: int = 0, limit: int = SELLER_PAGE_SIZE):
-    key = cache_key("seller_v3", {"sid": seller_id})
+    key = cache_key("seller_v5", {"sid": seller_id})
     cached = get_cached(key)
 
     if cached is not None:
@@ -500,16 +500,12 @@ async def _seller_lookup(seller_id: str, *, offset: int = 0, limit: int = SELLER
         if result:
             profile = result["profile"]
             items = result["items"]
-        else:
-            if apify_is_configured():
-                seller_url = f"https://www.goofish.com/people/{seller_id}"
-                apify_items = await apify_seller_storefront(seller_url, max_items=50)
-                if apify_items:
-                    items = apify_items
-                    if items:
-                        profile["name"] = items[0].get("seller", "")
-                        profile["avatar"] = items[0].get("seller_avatar", "")
-                        profile["total_items"] = len(items)
+
+        if not items and apify_is_configured():
+            apify_result = await apify_seller_storefront(seller_id, max_items=50)
+            if apify_result:
+                profile = apify_result["profile"]
+                items = apify_result["items"]
 
         if not items:
             empty_profile = {
