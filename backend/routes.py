@@ -82,6 +82,9 @@ async def session_logout(x_requested_with: Optional[str] = Header(None)):
     return {"status": "guest"}
 
 
+SCROLL_PAGE_SIZE = 12
+
+
 @router.get("/search")
 async def search(
     q: str = Query(..., min_length=1),
@@ -92,6 +95,8 @@ async def search(
     category: str = Query("all"),
     filter_spam: bool = Query(True),
     page: int = Query(1, ge=1),
+    offset: int = Query(0, ge=0),
+    limit: int = Query(SCROLL_PAGE_SIZE, ge=1, le=50),
     personal_only: bool = Query(False),
     free_shipping: bool = Query(False),
     brand_new: bool = Query(False),
@@ -99,98 +104,101 @@ async def search(
     publish_days: int | None = Query(None),
     no_cache: bool = Query(False),
 ):
-    key = cache_key("search_v8", {
-        "q": q, "page": page, "include_sold": include_sold, "cat": category,
+    pool_key = cache_key("search_v9", {
+        "q": q, "include_sold": include_sold, "cat": category,
         "min": min_price, "max": max_price, "sort": sort, "spam": filter_spam,
         "personal": personal_only, "freeship": free_shipping,
         "new": brand_new, "inspected": inspected_only, "pubdays": publish_days,
     })
-    if not no_cache:
-        cached = get_cached(key)
-        if cached is not None:
-            return _build_response(cached, q, q, page)
+    api_calls_used = 0
 
-    translated = translate_query(q)
+    pool = get_cached(pool_key) if not no_cache else None
 
-    if category != "all":
-        from backend.config import CATEGORIES
-        cat_term = CATEGORIES.get(category, "")
-        if cat_term:
-            translated = f"{translated} {cat_term}"
+    if pool is None:
+        translated = translate_query(q)
 
-    items = None
-    source = "bing_search"
+        if category != "all":
+            from backend.config import CATEGORIES
+            cat_term = CATEGORIES.get(category, "")
+            if cat_term:
+                translated = f"{translated} {cat_term}"
 
-    # Priority 1: Authenticated mtop search (free, best quality)
-    if is_verified_connected():
-        items = await search_authenticated(translated)
-        if items:
-            source = "goofish_live"
+        items = None
+        source = "bing_search"
 
-    # Priority 2: Dual API search (Apify + RapidAPI in parallel, deduplicated)
-    if not items:
-        api_kwargs = dict(
-            min_price=min_price, max_price=max_price, sort=sort,
-            personal_only=personal_only, free_shipping=free_shipping,
-            brand_new=brand_new, inspected_only=inspected_only,
-            publish_days=publish_days,
-        )
-        coros = []
-        if apify_is_configured():
-            coros.append(apify_search(q, page=page, **api_kwargs))
-        if rapidapi_is_configured():
-            coros.append(rapidapi_search(q, page=page, **api_kwargs))
-        if coros:
-            results = await asyncio.gather(*coros, return_exceptions=True)
-            merged: dict[str, dict] = {}
-            for r in results:
-                if isinstance(r, (Exception, type(None))):
-                    continue
-                for item in r:
-                    iid = item.get("id", "")
-                    if not iid:
+        if is_verified_connected():
+            items = await search_authenticated(translated)
+            if items:
+                source = "goofish_live"
+
+        if not items:
+            api_kwargs = dict(
+                min_price=min_price, max_price=max_price, sort=sort,
+                personal_only=personal_only, free_shipping=free_shipping,
+                brand_new=brand_new, inspected_only=inspected_only,
+                publish_days=publish_days,
+            )
+            coros = []
+            if apify_is_configured():
+                coros.append(apify_search(q, page=page, **api_kwargs))
+            if rapidapi_is_configured():
+                coros.append(rapidapi_search(q, page=page, **api_kwargs))
+            if coros:
+                api_calls_used = len(coros)
+                api_results = await asyncio.gather(*coros, return_exceptions=True)
+                merged: dict[str, dict] = {}
+                for r in api_results:
+                    if isinstance(r, (Exception, type(None))):
                         continue
-                    existing = merged.get(iid)
-                    if existing is None:
-                        merged[iid] = item
-                    elif not existing.get("price") and item.get("price"):
-                        merged[iid] = item
-                    elif not existing.get("images") and item.get("images"):
-                        merged[iid] = item
-            if merged:
-                items = list(merged.values())
-                source = "apify" if apify_is_configured() else "rapidapi"
+                    for item in r:
+                        iid = item.get("id", "")
+                        if not iid:
+                            continue
+                        existing = merged.get(iid)
+                        if existing is None:
+                            merged[iid] = item
+                        elif not existing.get("price") and item.get("price"):
+                            merged[iid] = item
+                        elif not existing.get("images") and item.get("images"):
+                            merged[iid] = item
+                if merged:
+                    items = list(merged.values())
+                    source = "apify" if apify_is_configured() else "rapidapi"
 
-    # Priority 3: Bing discovery (free, no images)
-    if not items:
-        try:
-            ctx = get_context()
-            if not ctx:
-                raise HTTPException(status_code=503, detail="Browser not ready")
-            items = await discover_items_with_browser(ctx, translated, original_query=q, max_items=20)
-            source = "bing_search"
-        except HTTPException:
-            raise
-        except Exception as exc:
-            raise HTTPException(status_code=502, detail=f"Discovery failed: {exc}")
+        if not items:
+            try:
+                ctx = get_context()
+                if not ctx:
+                    raise HTTPException(status_code=503, detail="Browser not ready")
+                items = await discover_items_with_browser(ctx, translated, original_query=q, max_items=20)
+                source = "bing_search"
+            except HTTPException:
+                raise
+            except Exception as exc:
+                raise HTTPException(status_code=502, detail=f"Discovery failed: {exc}")
 
-    if not items:
-        items = []
+        if not items:
+            items = []
 
-    if not include_sold:
-        items = [i for i in items if i.get("status") != "sold"]
+        if not include_sold:
+            items = [i for i in items if i.get("status") != "sold"]
 
-    all_prices = [i["price"] for i in items if i.get("price")]
-    saved = get_saved_ids()
-    for item in items:
-        item["price_gbp"] = cny_to_gbp(item.get("price"))
-        item["deal_score"] = compute_deal_score(item.get("price"), all_prices)
-        item["saved"] = item.get("id", "") in saved
-        item.setdefault("source", source)
+        all_prices = [i["price"] for i in items if i.get("price")]
+        saved = get_saved_ids()
+        for item in items:
+            item["price_gbp"] = cny_to_gbp(item.get("price"))
+            item["deal_score"] = compute_deal_score(item.get("price"), all_prices)
+            item["saved"] = item.get("id", "") in saved
+            item.setdefault("source", source)
 
-    items = _post_process(items, min_price, max_price, sort, filter_spam)
-    set_cached(key, items)
-    return _build_response(items, q, translated, page)
+        pool = _post_process(items, min_price, max_price, sort, filter_spam)
+        set_cached(pool_key, pool)
+    else:
+        translated = translate_query(q)
+
+    sliced = pool[offset:offset + limit]
+    has_more = (offset + limit) < len(pool)
+    return _build_response(sliced, q, translated, page, total=len(pool), has_more=has_more, api_calls_used=api_calls_used)
 
 
 def _post_process(items, min_price, max_price, sort, filter_spam):
@@ -206,11 +214,13 @@ def _post_process(items, min_price, max_price, sort, filter_spam):
     return items
 
 
-def _build_response(items, q, translated, page):
+def _build_response(items, q, translated, page, *, total=None, has_more=False, api_calls_used=0):
     return {
         "items": items,
-        "total": len(items),
+        "total": total if total is not None else len(items),
         "page": page,
+        "has_more": has_more,
+        "api_calls_used": api_calls_used,
         "query_translated": translated if translated != q else None,
         "discovered": len(items),
         "session": get_session_status(),

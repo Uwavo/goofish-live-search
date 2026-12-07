@@ -5,11 +5,14 @@ let currentView = "search";
 let viewMode = "grid";
 let cnyGbpRate = 0.11;
 let sessionStatus = "guest";
-let currentPage = 1;
+let currentOffset = 0;
 let lastSearchTotal = 0;
 let isLoadingMore = false;
+let hasMore = false;
+const SCROLL_PAGE_SIZE = 12;
 
 const itemStore = new Map();
+const renderedItemIds = new Set();
 
 // Elements
 const searchInput = document.getElementById("searchInput");
@@ -70,17 +73,23 @@ loadSavedCount();
 
 async function doSearch(append = false) {
     if (!currentQuery) return;
+    if (isLoadingMore && append) return;
 
     if (!append) {
-        currentPage = 1;
+        currentOffset = 0;
+        renderedItemIds.clear();
         results.innerHTML = Array(8).fill('<div class="skeleton rounded-xl h-72"></div>').join("");
         showStatusBar("Searching silently in background...", "#EFF6FF", "#1D4ED8");
-        document.getElementById("loadMoreWrap")?.classList.add("hidden");
+        hideScrollEnd();
+    } else {
+        showScrollSkeletons();
     }
+    isLoadingMore = append;
 
     const params = new URLSearchParams({
         q: currentQuery,
-        page: currentPage,
+        offset: currentOffset,
+        limit: SCROLL_PAGE_SIZE,
         include_sold: document.getElementById("filterSold")?.checked ?? false,
         sort: document.getElementById("sortSelect")?.value ?? "relevance",
         category: currentCategory,
@@ -93,7 +102,7 @@ async function doSearch(append = false) {
     if (document.getElementById("filterPersonal")?.checked) params.set("personal_only", "true");
     if (document.getElementById("filterFreeShip")?.checked) params.set("free_shipping", "true");
     if (document.getElementById("filterBrandNew")?.checked) params.set("brand_new", "true");
-    if (document.getElementById("filterNoCache")?.checked) params.set("no_cache", "true");
+    if (document.getElementById("filterNoCache")?.checked && !append) params.set("no_cache", "true");
 
     try {
         const res = await fetch(`/api/search?${params}`);
@@ -116,45 +125,52 @@ async function doSearch(append = false) {
         }
 
         if (!append) results.innerHTML = "";
+        removeScrollSkeletons();
+
         if (data.items.length === 0 && !append) {
             showStatusBar("No listings found. Try different keywords.", "#FEF3C7", "#92400E");
-            document.getElementById("loadMoreWrap")?.classList.add("hidden");
             return;
         }
 
         const showGBP = document.getElementById("showGBP")?.checked ?? false;
+        let added = 0;
         data.items.forEach(item => {
-            itemStore.set(String(item.id), item);
+            const iid = String(item.id);
+            if (renderedItemIds.has(iid)) return;
+            renderedItemIds.add(iid);
+            itemStore.set(iid, item);
             results.appendChild(createCard(item, showGBP));
+            added++;
         });
 
-        lastSearchTotal = data.total || data.items.length;
-        const loaded = results.children.length;
-        const wrap = document.getElementById("loadMoreWrap");
-        const loadMoreInfo = document.getElementById("loadMoreInfo");
-        if (data.items.length >= 10 && loaded < lastSearchTotal) {
-            if (wrap) wrap.classList.remove("hidden");
-            if (loadMoreInfo) loadMoreInfo.textContent = `Showing ${loaded} of ${lastSearchTotal} results`;
-        } else {
-            if (wrap) wrap.classList.add("hidden");
-        }
+        lastSearchTotal = data.total || 0;
+        hasMore = data.has_more ?? false;
+        currentOffset += data.items.length;
 
         const srcMap = { goofish_live: "Live Goofish", apify: "Apify", rapidapi: "RapidAPI", bing_search: "Web Index" };
         const srcLabel = srcMap[data.items[0]?.source] || "Web Index";
-        showStatusBar(`Found ${loaded} listings via ${srcLabel}`, "#ECFDF5", "#065F46");
+        showStatusBar(`${renderedItemIds.size} of ${lastSearchTotal} listings via ${srcLabel}`, "#ECFDF5", "#065F46");
         if (data.apify) updateApifyUI(data.apify);
         if (data.rapidapi) updateRapidApiUI(data.rapidapi);
+
+        if (!hasMore) showScrollEnd();
     } catch (err) {
         console.error("doSearch error:", err);
-        results.innerHTML = "";
+        removeScrollSkeletons();
+        if (!append) results.innerHTML = "";
         showStatusBar(`Error: ${err.message}`, "#FEF2F2", "#991B1B");
+    } finally {
+        isLoadingMore = false;
     }
 }
 
 function renderCards(items) {
     const showGBP = document.getElementById("showGBP")?.checked ?? false;
     items.forEach(item => {
-        itemStore.set(String(item.id), item);
+        const iid = String(item.id);
+        if (renderedItemIds.has(iid)) return;
+        renderedItemIds.add(iid);
+        itemStore.set(iid, item);
         results.appendChild(createCard(item, showGBP));
     });
 }
@@ -655,19 +671,41 @@ async function loadApifyStatus() {
     } catch {}
 }
 
-async function loadMore() {
-    if (isLoadingMore) return;
-    isLoadingMore = true;
-    const btn = document.getElementById("loadMoreBtn");
-    if (btn) { btn.textContent = "Loading..."; btn.disabled = true; }
-    currentPage++;
-    try {
-        await doSearch(true);
-    } finally {
-        isLoadingMore = false;
-        if (btn) { btn.textContent = "Load More Items"; btn.disabled = false; }
+// ── Infinite Scroll ──
+
+function showScrollSkeletons() {
+    removeScrollSkeletons();
+    const frag = document.createDocumentFragment();
+    for (let i = 0; i < 4; i++) {
+        const sk = document.createElement("div");
+        sk.className = "skeleton rounded-xl h-72 scroll-skeleton";
+        frag.appendChild(sk);
     }
+    results.appendChild(frag);
 }
+
+function removeScrollSkeletons() {
+    results.querySelectorAll(".scroll-skeleton").forEach(el => el.remove());
+}
+
+function showScrollEnd() {
+    const sentinel = document.getElementById("scrollSentinel");
+    if (sentinel) sentinel.innerHTML = '<p class="text-sm text-gray-400 py-6">You\'ve seen all available listings for this search</p>';
+}
+
+function hideScrollEnd() {
+    const sentinel = document.getElementById("scrollSentinel");
+    if (sentinel) sentinel.innerHTML = "";
+}
+
+const scrollObserver = new IntersectionObserver((entries) => {
+    if (entries[0].isIntersecting && hasMore && !isLoadingMore && currentQuery) {
+        doSearch(true);
+    }
+}, { rootMargin: "350px" });
+
+const sentinel = document.getElementById("scrollSentinel");
+if (sentinel) scrollObserver.observe(sentinel);
 
 async function saveApifyToken() {
     const input = document.getElementById("settingsApifyToken");

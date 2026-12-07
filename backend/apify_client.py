@@ -21,7 +21,7 @@ APIFY_RUN_URL = (
 _api_token: str | None = None
 _calls_today: int = 0
 _calls_date: str = ""
-_max_items: int = 25
+_max_items: int = 50
 
 SETTINGS_PATH = os.path.join(
     os.path.dirname(os.path.dirname(__file__)), "data", "apify_settings.json"

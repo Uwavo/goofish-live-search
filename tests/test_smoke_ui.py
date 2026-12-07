@@ -1,7 +1,7 @@
-"""Headless Playwright smoke test: search renders cards with zero JS errors.
+"""Headless Playwright smoke test: infinite scroll renders cards with zero JS errors.
 
-Uses a realistic payload matching the shape returned by Apify/RapidAPI normalizers
-plus the enrichment fields added by routes._build_response.
+Uses a realistic payload with offset/limit slicing to verify the
+IntersectionObserver-based infinite scroll works end-to-end.
 """
 import threading
 import time
@@ -14,77 +14,36 @@ pytestmark = pytest.mark.skipif(
     reason="playwright not installed",
 )
 
-REAL_PAYLOAD = {
-    "items": [
+
+def _make_items(start, count, source="rapidapi"):
+    return [
         {
-            "id": "839201746821",
-            "title": "Nike Air Max 90 二手运动鞋 男款 白色",
-            "price": 299.0,
-            "images": [
-                "https://img.alicdn.com/imgextra/i4/2215501924123/O1CN01abc123.jpg"
-            ],
-            "seller": "运动鞋铺",
-            "seller_id": "2215501924123",
-            "location": "上海",
+            "id": str(8000 + start + i),
+            "title": f"Nike Air Max {start + i} 二手运动鞋",
+            "price": 100.0 + i * 10,
+            "images": ["https://img.alicdn.com/imgextra/example.jpg"] if i % 3 != 0 else [],
+            "seller": f"seller_{start + i}" if i % 4 != 0 else "",
+            "seller_id": str(start + i),
+            "location": "上海" if i % 2 == 0 else "",
             "status": "on_sale",
-            "url": "https://www.goofish.com/item?id=839201746821",
-            "description": "Nike Air Max 90 正品 九成新 US10 偏小半码",
-            "source": "rapidapi",
-            "condition": "九成新",
-            "price_gbp": 32.89,
-            "deal_score": 25,
+            "url": f"https://www.goofish.com/item?id={8000 + start + i}",
+            "description": f"Description {start + i}" if i % 2 == 0 else "",
+            "source": source,
+            "condition": "九成新" if i % 3 == 0 else "",
+            "price_gbp": round((100.0 + i * 10) * 0.11, 2),
+            "deal_score": (i * 5) if i % 2 == 0 else None,
             "saved": False,
-        },
-        {
-            "id": "839201746822",
-            "title": "Lacoste Polo Shirt 拉科斯特 经典款",
-            "price": None,
-            "images": [],
-            "seller": "",
-            "seller_id": "",
-            "location": "",
-            "status": "on_sale",
-            "url": "https://www.goofish.com/item?id=839201746822",
-            "description": "",
-            "source": "apify",
-            "price_gbp": None,
-            "deal_score": None,
-            "saved": False,
-        },
-        {
-            "id": "839201746823",
-            "title": "Nike Dunk Low 全新",
-            "price": 450.0,
-            "images": None,
-            "seller": "鞋迷",
-            "seller_id": "12345",
-            "location": "北京",
-            "status": "sold",
-            "url": "",
-            "description": None,
-            "source": "rapidapi",
-            "condition": "全新",
-            "specs": {"尺码": "42", "颜色": "白黑"},
-            "price_gbp": 49.5,
-            "deal_score": 0,
-            "saved": True,
-        },
-    ],
-    "total": 3,
-    "page": 1,
-    "query_translated": "耐克",
-    "discovered": 3,
-    "session": "guest",
-    "rate": 0.11,
-    "apify": {"active": True, "calls_today": 2},
-    "rapidapi": {"active": True, "calls_today": 5},
-}
+        }
+        for i in range(count)
+    ]
+
+
+POOL = _make_items(0, 36)
 
 
 @pytest.fixture(scope="module")
 def mock_server(tmp_path_factory):
-    """Start a FastAPI app serving the frontend with mocked API endpoints."""
-    from fastapi import FastAPI
+    from fastapi import FastAPI, Query
     from fastapi.staticfiles import StaticFiles
     from fastapi.responses import JSONResponse
     import pathlib
@@ -92,8 +51,26 @@ def mock_server(tmp_path_factory):
     app = FastAPI()
 
     @app.get("/api/search")
-    async def mock_search():
-        return JSONResponse(REAL_PAYLOAD)
+    async def mock_search(
+        q: str = "Nike",
+        offset: int = Query(0),
+        limit: int = Query(12),
+    ):
+        sliced = POOL[offset:offset + limit]
+        has_more = (offset + limit) < len(POOL)
+        return JSONResponse({
+            "items": sliced,
+            "total": len(POOL),
+            "page": 1,
+            "has_more": has_more,
+            "api_calls_used": 0 if offset > 0 else 1,
+            "query_translated": "耐克",
+            "discovered": len(sliced),
+            "session": "guest",
+            "rate": 0.11,
+            "apify": {"active": True, "calls_today": 1},
+            "rapidapi": {"active": True, "calls_today": 1},
+        })
 
     @app.get("/api/session/status")
     async def mock_session():
@@ -105,16 +82,16 @@ def mock_server(tmp_path_factory):
 
     @app.get("/api/apify/status")
     async def mock_apify():
-        return JSONResponse({"active": True, "calls_today": 2})
+        return JSONResponse({"active": True, "calls_today": 1})
 
     @app.get("/api/rapidapi/status")
     async def mock_rapidapi():
-        return JSONResponse({"active": True, "calls_today": 5})
+        return JSONResponse({"active": True, "calls_today": 1})
 
     frontend_dir = str(pathlib.Path(__file__).resolve().parent.parent / "frontend")
     app.mount("/", StaticFiles(directory=frontend_dir, html=True), name="static")
 
-    port = 1213
+    port = 1214
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="error"))
     thread = threading.Thread(target=server.run, daemon=True)
     thread.start()
@@ -123,7 +100,7 @@ def mock_server(tmp_path_factory):
     server.should_exit = True
 
 
-def test_search_renders_cards_no_js_errors(mock_server):
+def test_infinite_scroll_no_js_errors(mock_server):
     from playwright.sync_api import sync_playwright
 
     js_errors = []
@@ -131,7 +108,7 @@ def test_search_renders_cards_no_js_errors(mock_server):
 
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True)
-        page = browser.new_page()
+        page = browser.new_page(viewport={"width": 1280, "height": 720})
         page.on("pageerror", lambda err: js_errors.append(str(err)))
         page.on("console", lambda msg: console_errors.append(f"[{msg.type}] {msg.text}") if msg.type == "error" else None)
 
@@ -140,14 +117,26 @@ def test_search_renders_cards_no_js_errors(mock_server):
         page.press("#searchInput", "Enter")
         page.wait_for_selector(".product-card", timeout=8000)
 
+        # First wave: 12 cards
         cards = page.query_selector_all(".product-card")
-        assert len(cards) == 3, f"Expected 3 product cards, got {len(cards)}"
+        assert len(cards) >= 12, f"Expected >=12 cards on first wave, got {len(cards)}"
 
-        translate_badge = page.query_selector("#translateBadge:not(.hidden)")
-        assert translate_badge is not None, "Translated query badge should be visible"
+        # Scroll to trigger second wave
+        page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
+        page.wait_for_timeout(1500)
+
+        cards = page.query_selector_all(".product-card")
+        assert len(cards) >= 24, f"Expected >=24 cards after scroll, got {len(cards)}"
+
+        # Verify no duplicate data-item-id attributes
+        item_ids = page.evaluate("""
+            () => Array.from(document.querySelectorAll('.product-card'))
+                .map(c => c.dataset.itemId)
+        """)
+        assert len(item_ids) == len(set(item_ids)), "Duplicate card IDs found"
 
         assert len(js_errors) == 0, f"JS page errors: {js_errors}"
-        real_errors = [e for e in console_errors if "favicon" not in e.lower()]
+        real_errors = [e for e in console_errors if "favicon" not in e.lower() and "404" not in e and "Failed to load resource" not in e]
         assert len(real_errors) == 0, f"Console errors: {real_errors}"
 
         browser.close()

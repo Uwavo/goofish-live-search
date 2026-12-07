@@ -212,13 +212,8 @@
                 <!-- Results grid -->
                 <div id="results" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4"></div>
 
-                <!-- Load More -->
-                <div id="loadMoreWrap" class="hidden text-center mt-6 mb-8">
-                    <button id="loadMoreBtn" onclick="loadMore()" class="px-8 py-3 rounded-xl font-semibold text-white transition-all hover:shadow-lg" style="background: var(--primary);">
-                        Load More Items
-                    </button>
-                    <p id="loadMoreInfo" class="text-xs text-gray-400 mt-2"></p>
-                </div>
+                <!-- Infinite Scroll Sentinel -->
+                <div id="scrollSentinel" class="text-center mt-6 mb-8"></div>
             </div>
 
             <!-- Live searches view -->
@@ -399,6 +394,6 @@
         </div>
     </div>
 
-    <script src="app.js?v=12"></script>
+    <script src="app.js?v=13"></script>
 </body>
 </html>
