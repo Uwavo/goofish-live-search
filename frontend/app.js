@@ -653,15 +653,13 @@ async function loadMore() {
     if (isLoadingMore) return;
     isLoadingMore = true;
     const btn = document.getElementById("loadMoreBtn");
-    btn.textContent = "Loading...";
-    btn.disabled = true;
+    if (btn) { btn.textContent = "Loading..."; btn.disabled = true; }
     currentPage++;
     try {
         await doSearch(true);
     } finally {
         isLoadingMore = false;
-        btn.textContent = "Load More Items";
-        btn.disabled = false;
+        if (btn) { btn.textContent = "Load More Items"; btn.disabled = false; }
     }
 }
 
