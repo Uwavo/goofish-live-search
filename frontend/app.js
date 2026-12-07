@@ -519,9 +519,12 @@ async function checkSession() {
 
 function updateSessionUI() {
     const labels = { guest: "Guest Mode", connected: "Full Access", expired: "Session Expired" };
-    document.getElementById("headerStatus").textContent = labels[sessionStatus] || "Guest Mode";
-    document.getElementById("headerDot").className = `status-dot ${sessionStatus}`;
-    document.getElementById("sidebarDot").className = `status-dot ${sessionStatus}`;
+    const headerStatus = document.getElementById("headerStatus");
+    if (headerStatus) headerStatus.textContent = labels[sessionStatus] || "Guest Mode";
+    const headerDot = document.getElementById("headerDot");
+    if (headerDot) headerDot.className = `status-dot ${sessionStatus}`;
+    const sidebarDot = document.getElementById("sidebarDot");
+    if (sidebarDot) sidebarDot.className = `status-dot ${sessionStatus}`;
 
     const connectedDiv = document.getElementById("accountConnected");
     const actionsDiv = document.getElementById("accountActions");

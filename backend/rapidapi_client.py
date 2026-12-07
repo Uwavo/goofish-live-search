@@ -158,7 +158,7 @@ async def search_listings(
     params["no_cache"] = "false"
 
     try:
-        async with httpx.AsyncClient(timeout=12) as client:
+        async with httpx.AsyncClient(timeout=90) as client:
             resp = await client.get(
                 f"https://{RAPIDAPI_HOST}/v1/goofish/search",
                 params=params,
@@ -179,7 +179,7 @@ async def search_listings(
         log.warning("RapidAPI search: HTTP %d", resp.status_code)
         return None
     except Exception as e:
-        log.warning("RapidAPI search error: %s", e)
+        log.warning("RapidAPI search error: %s: %s", type(e).__name__, e)
         return None
 
 
@@ -187,7 +187,7 @@ async def get_item_detail(item_id: str) -> dict | None:
     if not is_configured():
         return None
     try:
-        async with httpx.AsyncClient(timeout=10) as client:
+        async with httpx.AsyncClient(timeout=90) as client:
             resp = await client.get(
                 f"https://{RAPIDAPI_HOST}/v1/goofish/item",
                 params={"item_id": item_id},
@@ -200,7 +200,7 @@ async def get_item_detail(item_id: str) -> dict | None:
         log.warning("RapidAPI item detail %s: HTTP %d", item_id, resp.status_code)
         return None
     except Exception as e:
-        log.warning("RapidAPI item detail error: %s", e)
+        log.warning("RapidAPI item detail error: %s: %s", type(e).__name__, e)
         return None
 
 
@@ -208,7 +208,7 @@ async def batch_lookup(item_ids: list[str]) -> dict[str, dict]:
     if not is_configured() or not item_ids:
         return {}
     try:
-        async with httpx.AsyncClient(timeout=15) as client:
+        async with httpx.AsyncClient(timeout=90) as client:
             resp = await client.post(
                 f"https://{RAPIDAPI_HOST}/v1/goofish/items/batch",
                 json={"item_ids": item_ids, "no_cache": False},
@@ -226,7 +226,7 @@ async def batch_lookup(item_ids: list[str]) -> dict[str, dict]:
         log.warning("RapidAPI batch: HTTP %d", resp.status_code)
         return {}
     except Exception as e:
-        log.warning("RapidAPI batch error: %s", e)
+        log.warning("RapidAPI batch error: %s: %s", type(e).__name__, e)
         return {}
 
 
