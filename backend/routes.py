@@ -450,7 +450,14 @@ async def _seller_lookup(seller_id: str, *, offset: int = 0, limit: int = SELLER
                         profile["total_items"] = len(items)
 
         if not items:
-            raise HTTPException(status_code=404, detail="Seller storefront not found or empty")
+            empty_profile = {
+                "seller_id": seller_id, "name": f"Seller {seller_id}",
+                "avatar": "", "bio": "", "location": "", "credit": "", "total_items": 0,
+            }
+            return {
+                "type": "seller", "seller_id": seller_id,
+                "profile": empty_profile, "items": [], "has_more": False, "total": 0,
+            }
 
         saved = get_saved_ids()
         all_prices = [i["price"] for i in items if i.get("price")]

@@ -99,3 +99,26 @@ class TestSellerProfile:
         assert resp.status_code == 200
         assert len(data["items"]) == 12
         assert data["profile"]["name"] == "TestSeller"
+
+    def test_empty_seller_returns_200_not_404(self, client):
+        with patch("backend.routes.get_cached", return_value=None), \
+             patch("backend.routes.rapidapi_is_configured", return_value=True), \
+             patch("backend.routes.rapidapi_seller_items", new_callable=AsyncMock, return_value=None), \
+             patch("backend.routes.apify_is_configured", return_value=False):
+            resp = client.get("/api/seller/2222819406010")
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["profile"]["seller_id"] == "2222819406010"
+        assert data["items"] == []
+        assert data["has_more"] is False
+
+    def test_url_lookup_seller_returns_200(self, client):
+        pool = _make_seller_pool(5)
+        mock_result = {"profile": MOCK_PROFILE, "items": pool}
+        with patch("backend.routes.rapidapi_is_configured", return_value=True), \
+             patch("backend.routes.rapidapi_seller_items", new_callable=AsyncMock, return_value=mock_result):
+            resp = client.get("/api/lookup/url?url=https://goofish.com/personal?userId=2222819406010")
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["type"] == "seller"
+        assert "profile" in data
