@@ -230,11 +230,12 @@ async def batch_lookup(item_ids: list[str]) -> dict[str, dict]:
         return {}
 
 
-async def seller_items(seller_id: str, max_items: int = 30) -> list[dict] | None:
+async def seller_items(seller_id: str, max_items: int = 50) -> dict | None:
+    """Return {"profile": {...}, "items": [...]} or None."""
     if not is_configured():
         return None
     try:
-        async with httpx.AsyncClient(timeout=15) as client:
+        async with httpx.AsyncClient(timeout=90) as client:
             resp = await client.get(
                 f"https://{RAPIDAPI_HOST}/v1/goofish/seller",
                 params={"user_id": seller_id, "page_size": str(max_items)},
@@ -243,13 +244,42 @@ async def seller_items(seller_id: str, max_items: int = 30) -> list[dict] | None
         if resp.status_code == 200:
             _increment_calls()
             raw = resp.json()
-            items_raw = raw.get("data", {}).get("items", raw.get("items", []))
-            if isinstance(items_raw, list):
-                return [normalize_item(it) for it in items_raw]
+            data = raw.get("data", raw) if isinstance(raw, dict) else raw
+            if not isinstance(data, dict):
+                data = {}
+            items_raw = data.get("items", raw.get("items", []))
+            items = [normalize_item(it) for it in items_raw] if isinstance(items_raw, list) else []
+            seller_info = data.get("seller", data.get("sellerInfo", data.get("user", {})))
+            if not isinstance(seller_info, dict):
+                seller_info = {}
+            avatar = (
+                seller_info.get("avatar") or seller_info.get("headIcon")
+                or seller_info.get("headUrl") or seller_info.get("userAvatar")
+                or data.get("avatar") or ""
+            )
+            if avatar and avatar.startswith("//"):
+                avatar = "https:" + avatar
+            profile = {
+                "seller_id": seller_id,
+                "name": (
+                    seller_info.get("nick") or seller_info.get("nickname")
+                    or seller_info.get("sellerNick") or seller_info.get("userName")
+                    or data.get("sellerNick") or data.get("sellerName") or ""
+                ),
+                "avatar": avatar,
+                "bio": seller_info.get("desc") or seller_info.get("bio") or seller_info.get("signature") or "",
+                "location": (
+                    seller_info.get("area") or seller_info.get("location")
+                    or seller_info.get("city") or data.get("location") or ""
+                ),
+                "credit": str(seller_info.get("creditLevel") or seller_info.get("credit") or data.get("creditLevel") or ""),
+                "total_items": len(items),
+            }
+            return {"profile": profile, "items": items}
         log.warning("RapidAPI seller %s: HTTP %d", seller_id, resp.status_code)
         return None
     except Exception as e:
-        log.warning("RapidAPI seller error: %s", e)
+        log.warning("RapidAPI seller error: %s: %s", type(e).__name__, e)
         return None
 
 
@@ -290,37 +320,55 @@ def normalize_item(raw: dict) -> dict:
     item_id = _extract_id(data)
 
     seller_raw = data.get("seller", data.get("sellerInfo", {}))
-    if isinstance(seller_raw, dict):
-        seller = (
-            seller_raw.get("nick")
-            or seller_raw.get("nickname")
-            or seller_raw.get("sellerNick")
-            or seller_raw.get("userNick")
-            or seller_raw.get("seller_nick")
-            or seller_raw.get("sellerName")
-            or ""
-        )
-        location = (
-            seller_raw.get("area")
-            or seller_raw.get("location")
-            or seller_raw.get("city")
-            or data.get("city")
-            or data.get("area")
-            or data.get("location")
-            or ""
-        )
+    if not isinstance(seller_raw, dict):
+        seller_raw_dict = {}
     else:
-        seller = str(seller_raw) if seller_raw else ""
-        location = data.get("city") or data.get("area") or data.get("location") or ""
-
-    if not seller:
-        seller = (
-            data.get("sellerNick")
-            or data.get("userNick")
-            or data.get("seller_nick")
-            or data.get("sellerName")
-            or ""
-        )
+        seller_raw_dict = seller_raw
+    seller = (
+        seller_raw_dict.get("nick")
+        or seller_raw_dict.get("nickname")
+        or seller_raw_dict.get("sellerNick")
+        or seller_raw_dict.get("userNick")
+        or seller_raw_dict.get("seller_nick")
+        or seller_raw_dict.get("sellerName")
+        or data.get("sellerNick")
+        or data.get("userNick")
+        or data.get("seller_nick")
+        or data.get("sellerName")
+        or (str(data.get("seller", "")) if not isinstance(data.get("seller"), dict) and data.get("seller") else "")
+        or ""
+    )
+    location = (
+        seller_raw_dict.get("area")
+        or seller_raw_dict.get("location")
+        or seller_raw_dict.get("city")
+        or data.get("city")
+        or data.get("area")
+        or data.get("location")
+        or ""
+    )
+    seller_id = str(
+        data.get("sellerId")
+        or data.get("userId")
+        or data.get("seller_id")
+        or data.get("user_id")
+        or seller_raw_dict.get("userId")
+        or seller_raw_dict.get("id")
+        or seller_raw_dict.get("sellerId")
+        or ""
+    )
+    seller_avatar = (
+        data.get("userAvatar")
+        or data.get("avatar")
+        or data.get("sellerAvatar")
+        or seller_raw_dict.get("avatar")
+        or seller_raw_dict.get("userAvatar")
+        or seller_raw_dict.get("headIcon")
+        or seller_raw_dict.get("headUrl")
+        or ""
+    )
+    if seller_avatar and seller_avatar.startswith("//"):
+        seller_avatar = "https:" + seller_avatar
 
     condition = data.get("condition", "")
     specs = data.get("specs", {})
@@ -331,6 +379,8 @@ def normalize_item(raw: dict) -> dict:
         "price": price,
         "images": images,
         "seller": seller,
+        "seller_id": seller_id,
+        "seller_avatar": seller_avatar,
         "location": location,
         "status": status,
         "url": f"https://www.goofish.com/item?id={item_id}" if item_id else "",

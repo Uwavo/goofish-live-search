@@ -409,35 +409,69 @@ async def lookup_url(url: str = Query(..., min_length=5, max_length=500)):
     raise HTTPException(status_code=404, detail="Could not resolve URL")
 
 
+SELLER_PAGE_SIZE = 12
+
+
 @router.get("/seller/{seller_id}")
-async def seller_store(seller_id: str):
-    return await _seller_lookup(seller_id)
+async def seller_store(
+    seller_id: str,
+    offset: int = Query(0, ge=0),
+    limit: int = Query(SELLER_PAGE_SIZE, ge=1, le=50),
+):
+    return await _seller_lookup(seller_id, offset=offset, limit=limit)
 
 
-async def _seller_lookup(seller_id: str):
-    key = cache_key("seller_v2", {"sid": seller_id})
+async def _seller_lookup(seller_id: str, *, offset: int = 0, limit: int = SELLER_PAGE_SIZE):
+    key = cache_key("seller_v3", {"sid": seller_id})
     cached = get_cached(key)
-    if cached is not None:
-        return {"type": "seller", "seller_id": seller_id, "items": cached}
 
-    items = None
-    # Priority 1: RapidAPI dedicated seller endpoint
-    if rapidapi_is_configured():
-        items = await rapidapi_seller_items(seller_id, max_items=30)
-    # Priority 2: Apify with seller page URL (startUrls)
-    if not items and apify_is_configured():
-        seller_url = f"https://www.goofish.com/people/{seller_id}"
-        items = await apify_seller_storefront(seller_url, max_items=40)
-    if not items:
-        raise HTTPException(status_code=404, detail="Seller storefront not found or empty")
-    saved = get_saved_ids()
-    all_prices = [i["price"] for i in items if i.get("price")]
-    for item in items:
-        item["price_gbp"] = cny_to_gbp(item.get("price"))
-        item["deal_score"] = compute_deal_score(item.get("price"), all_prices)
-        item["saved"] = item.get("id", "") in saved
-    set_cached(key, items)
-    return {"type": "seller", "seller_id": seller_id, "items": items}
+    if cached is not None:
+        profile = cached.get("profile", {"seller_id": seller_id, "name": "", "avatar": "", "bio": "", "location": "", "credit": "", "total_items": len(cached.get("items", []))})
+        items = cached.get("items", cached if isinstance(cached, list) else [])
+    else:
+        result = None
+        profile = {"seller_id": seller_id, "name": "", "avatar": "", "bio": "", "location": "", "credit": "", "total_items": 0}
+        items = []
+
+        if rapidapi_is_configured():
+            result = await rapidapi_seller_items(seller_id, max_items=50)
+        if result:
+            profile = result["profile"]
+            items = result["items"]
+        else:
+            if apify_is_configured():
+                seller_url = f"https://www.goofish.com/people/{seller_id}"
+                apify_items = await apify_seller_storefront(seller_url, max_items=50)
+                if apify_items:
+                    items = apify_items
+                    if items:
+                        profile["name"] = items[0].get("seller", "")
+                        profile["avatar"] = items[0].get("seller_avatar", "")
+                        profile["total_items"] = len(items)
+
+        if not items:
+            raise HTTPException(status_code=404, detail="Seller storefront not found or empty")
+
+        saved = get_saved_ids()
+        all_prices = [i["price"] for i in items if i.get("price")]
+        for item in items:
+            item["price_gbp"] = cny_to_gbp(item.get("price"))
+            item["deal_score"] = compute_deal_score(item.get("price"), all_prices)
+            item["saved"] = item.get("id", "") in saved
+
+        profile["total_items"] = len(items)
+        set_cached(key, {"profile": profile, "items": items})
+
+    sliced = items[offset:offset + limit]
+    has_more = (offset + limit) < len(items)
+    return {
+        "type": "seller",
+        "seller_id": seller_id,
+        "profile": profile,
+        "items": sliced,
+        "has_more": has_more,
+        "total": len(items),
+    }
 
 
 @router.get("/item/{item_id}/detail")

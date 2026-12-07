@@ -368,27 +368,38 @@ def normalize_item(raw: dict) -> dict:
     )
 
     # -- Seller (memo23 uses top-level "sellerName") --
+    seller_obj = data.get("seller", data.get("sellerInfo", {}))
+    if not isinstance(seller_obj, dict):
+        seller_obj = {}
     seller = (
         data.get("sellerName")
         or data.get("sellerNick")
         or data.get("userNick")
         or data.get("seller_nick")
+        or seller_obj.get("nick")
+        or seller_obj.get("nickname")
+        or seller_obj.get("sellerNick")
+        or seller_obj.get("userNick")
+        or seller_obj.get("seller_nick")
+        or seller_obj.get("sellerName")
         or ""
     )
     if not seller:
-        seller_raw = data.get("seller", data.get("sellerInfo", {}))
-        if isinstance(seller_raw, dict):
-            seller = (
-                seller_raw.get("nick")
-                or seller_raw.get("nickname")
-                or seller_raw.get("sellerNick")
-                or seller_raw.get("userNick")
-                or seller_raw.get("seller_nick")
-                or seller_raw.get("sellerName")
-                or ""
-            )
-        elif seller_raw:
-            seller = str(seller_raw)
+        raw_seller = data.get("seller", "")
+        if isinstance(raw_seller, str) and raw_seller:
+            seller = raw_seller
+    seller_avatar = (
+        data.get("userAvatar")
+        or data.get("avatar")
+        or data.get("sellerAvatar")
+        or seller_obj.get("avatar")
+        or seller_obj.get("userAvatar")
+        or seller_obj.get("headIcon")
+        or seller_obj.get("headUrl")
+        or ""
+    )
+    if seller_avatar and seller_avatar.startswith("//"):
+        seller_avatar = "https:" + seller_avatar
 
     # -- Location (memo23 uses top-level "location", "city", "province") --
     location = (
@@ -428,8 +439,12 @@ def normalize_item(raw: dict) -> dict:
             or data.get("userId")
             or data.get("seller_id")
             or data.get("user_id")
+            or seller_obj.get("userId")
+            or seller_obj.get("id")
+            or seller_obj.get("sellerId")
             or ""
         ),
+        "seller_avatar": seller_avatar,
         "location": location,
         "status": status,
         "url": url,

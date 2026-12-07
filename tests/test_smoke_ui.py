@@ -88,6 +88,32 @@ def mock_server(tmp_path_factory):
     async def mock_rapidapi():
         return JSONResponse({"active": True, "calls_today": 1})
 
+    SELLER_POOL = _make_items(100, 24)
+
+    @app.get("/api/seller/{seller_id}")
+    async def mock_seller(
+        seller_id: str,
+        offset: int = Query(0),
+        limit: int = Query(12),
+    ):
+        sliced = SELLER_POOL[offset:offset + limit]
+        return JSONResponse({
+            "type": "seller",
+            "seller_id": seller_id,
+            "profile": {
+                "seller_id": seller_id,
+                "name": "TestSeller",
+                "avatar": "",
+                "bio": "Great seller",
+                "location": "Shanghai",
+                "credit": "5",
+                "total_items": len(SELLER_POOL),
+            },
+            "items": sliced,
+            "has_more": (offset + limit) < len(SELLER_POOL),
+            "total": len(SELLER_POOL),
+        })
+
     frontend_dir = str(pathlib.Path(__file__).resolve().parent.parent / "frontend")
     app.mount("/", StaticFiles(directory=frontend_dir, html=True), name="static")
 

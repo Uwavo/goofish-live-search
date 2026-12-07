@@ -11,6 +11,13 @@ let isLoadingMore = false;
 let hasMore = false;
 const SCROLL_PAGE_SIZE = 12;
 
+// Seller storefront state
+let sellerMode = false;
+let sellerSellerId = "";
+let sellerOffset = 0;
+let sellerHasMore = false;
+let sellerLoading = false;
+
 const itemStore = new Map();
 const renderedItemIds = new Set();
 
@@ -188,7 +195,7 @@ async function doUrlLookup(url) {
         }
         const data = await res.json();
         if (data.type === "seller") {
-            renderSellerItems(data.items, data.seller_id);
+            openSellerStorefront(data.seller_id, data.profile, data.items, data.has_more, data.total);
         } else if (data.items && data.items.length > 0) {
             renderCards(data.items);
             showStatusBar(`Found ${data.items.length} item(s) from URL`, "#ECFDF5", "#065F46");
@@ -200,30 +207,147 @@ async function doUrlLookup(url) {
     }
 }
 
-async function loadSellerStore(sellerId) {
-    showStatusBar(`Loading seller's storefront...`, "#FFF7ED", "#9A3412");
-    results.innerHTML = "";
-    showView("search");
+async function loadSellerStore(sellerId, append = false) {
+    if (!append) {
+        sellerMode = true;
+        sellerSellerId = sellerId;
+        sellerOffset = 0;
+        sellerHasMore = false;
+        sellerLoading = true;
+        renderedItemIds.clear();
+        results.innerHTML = "";
+        showView("search");
+        showStatusBar(`Loading seller's storefront...`, "#FFF7ED", "#9A3412");
+    } else {
+        sellerLoading = true;
+        showScrollSkeletons();
+    }
+
     try {
-        const res = await fetch(`/api/seller/${encodeURIComponent(sellerId)}`);
+        const res = await fetch(`/api/seller/${encodeURIComponent(sellerId)}?offset=${sellerOffset}&limit=${SCROLL_PAGE_SIZE}`);
         if (!res.ok) {
             showStatusBar("Could not load seller's store", "#FEF2F2", "#991B1B");
+            sellerLoading = false;
             return;
         }
         const data = await res.json();
-        renderSellerItems(data.items, data.seller_id);
-    } catch {
+        sellerHasMore = !!data.has_more;
+
+        if (!append) {
+            openSellerStorefront(sellerId, data.profile, data.items, data.has_more, data.total);
+        } else {
+            removeScrollSkeletons();
+            appendSellerItems(data.items);
+            if (!sellerHasMore) showScrollEnd();
+        }
+        sellerOffset += data.items?.length || 0;
+    } catch (err) {
+        console.error(err);
         showStatusBar("Seller store error", "#FEF2F2", "#991B1B");
     }
+    sellerLoading = false;
 }
 
-function renderSellerItems(items, sellerId) {
+function openSellerStorefront(sellerId, profile, items, hasMoreItems, total) {
+    sellerMode = true;
+    sellerSellerId = sellerId;
+    sellerHasMore = !!hasMoreItems;
+    sellerOffset = items?.length || 0;
+    renderedItemIds.clear();
+    results.innerHTML = "";
+    hideScrollEnd();
+
+    // Profile header
+    const header = document.createElement("div");
+    header.id = "sellerProfileHeader";
+    header.className = "bg-white rounded-xl p-5 mb-5 flex items-center gap-4 shadow-sm border border-gray-100";
+
+    const avatar = document.createElement("div");
+    avatar.className = "flex-shrink-0";
+    const avatarImg = document.createElement("img");
+    const avatarUrl = profile?.avatar || "";
+    if (avatarUrl) {
+        avatarImg.src = avatarUrl;
+    } else {
+        avatarImg.src = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='56' height='56'%3E%3Crect width='56' height='56' fill='%23e5e7eb' rx='28'/%3E%3Ctext x='28' y='34' text-anchor='middle' fill='%239ca3af' font-size='22'%3E%3F%3C/text%3E%3C/svg%3E";
+    }
+    avatarImg.alt = profile?.name || "Seller";
+    avatarImg.className = "w-14 h-14 rounded-full object-cover border-2 border-indigo-100";
+    avatarImg.onerror = function() { this.src = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='56' height='56'%3E%3Crect width='56' height='56' fill='%23e5e7eb' rx='28'/%3E%3Ctext x='28' y='34' text-anchor='middle' fill='%239ca3af' font-size='22'%3E%3F%3C/text%3E%3C/svg%3E"; };
+    avatar.appendChild(avatarImg);
+    header.appendChild(avatar);
+
+    const info = document.createElement("div");
+    info.className = "flex-1 min-w-0";
+
+    const nameRow = document.createElement("div");
+    nameRow.className = "flex items-center gap-2 mb-1";
+    const nameEl = document.createElement("h2");
+    nameEl.className = "text-lg font-bold text-gray-900 truncate";
+    nameEl.textContent = profile?.name || `Seller ${sellerId}`;
+    nameRow.appendChild(nameEl);
+    if (profile?.credit) {
+        const creditBadge = document.createElement("span");
+        creditBadge.className = "px-2 py-0.5 bg-yellow-50 text-yellow-700 text-xs font-medium rounded-full";
+        creditBadge.textContent = `Credit: ${profile.credit}`;
+        nameRow.appendChild(creditBadge);
+    }
+    info.appendChild(nameRow);
+
+    if (profile?.bio) {
+        const bio = document.createElement("p");
+        bio.className = "text-sm text-gray-500 truncate mb-1";
+        bio.textContent = profile.bio;
+        info.appendChild(bio);
+    }
+
+    const statsRow = document.createElement("div");
+    statsRow.className = "flex items-center gap-3 text-xs text-gray-400";
+    if (profile?.location) {
+        const loc = document.createElement("span");
+        loc.textContent = `📍 ${profile.location}`;
+        statsRow.appendChild(loc);
+    }
+    const countSpan = document.createElement("span");
+    countSpan.textContent = `${total || 0} listings`;
+    statsRow.appendChild(countSpan);
+    info.appendChild(statsRow);
+    header.appendChild(info);
+
+    // Back button
+    const backBtn = document.createElement("button");
+    backBtn.className = "flex-shrink-0 px-3 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-600 text-sm rounded-lg transition-colors";
+    backBtn.textContent = "← Back";
+    backBtn.addEventListener("click", () => {
+        sellerMode = false;
+        sellerSellerId = "";
+        const existing = document.getElementById("sellerProfileHeader");
+        if (existing) existing.remove();
+        results.innerHTML = "";
+        hideScrollEnd();
+        showStatusBar("", "", "");
+    });
+    header.appendChild(backBtn);
+
+    results.parentElement.insertBefore(header, results);
+
     if (!items || items.length === 0) {
         showStatusBar("Seller has no active listings", "#FEF2F2", "#991B1B");
         return;
     }
-    renderCards(items);
-    showStatusBar(`Seller's store: ${items.length} items (${sellerId})`, "#EEF2FF", "#3730A3");
+    appendSellerItems(items);
+    showStatusBar(`Seller's store: ${total || items.length} items`, "#EEF2FF", "#3730A3");
+}
+
+function appendSellerItems(items) {
+    if (!items) return;
+    const showGBP = document.getElementById("showGBP")?.checked;
+    for (const item of items) {
+        if (renderedItemIds.has(String(item.id))) continue;
+        renderedItemIds.add(String(item.id));
+        itemStore.set(String(item.id), item);
+        results.appendChild(createCard(item, showGBP));
+    }
 }
 
 // ── Card (safe DOM creation) ──
@@ -699,7 +823,10 @@ function hideScrollEnd() {
 }
 
 const scrollObserver = new IntersectionObserver((entries) => {
-    if (entries[0].isIntersecting && hasMore && !isLoadingMore && currentQuery) {
+    if (!entries[0].isIntersecting) return;
+    if (sellerMode) {
+        if (sellerHasMore && !sellerLoading) loadSellerStore(sellerSellerId, true);
+    } else if (hasMore && !isLoadingMore && currentQuery) {
         doSearch(true);
     }
 }, { rootMargin: "350px" });
