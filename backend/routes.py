@@ -104,7 +104,7 @@ async def search(
     publish_days: int | None = Query(None),
     no_cache: bool = Query(False),
 ):
-    pool_key = cache_key("search_v9", {
+    pool_key = cache_key("search_v10", {
         "q": q, "include_sold": include_sold, "cat": category,
         "min": min_price, "max": max_price, "sort": sort, "spam": filter_spam,
         "personal": personal_only, "freeship": free_shipping,
@@ -140,9 +140,9 @@ async def search(
             )
             coros = []
             if apify_is_configured():
-                coros.append(apify_search(q, page=page, **api_kwargs))
+                coros.append(apify_search(translated, page=page, **api_kwargs))
             if rapidapi_is_configured():
-                coros.append(rapidapi_search(q, page=page, **api_kwargs))
+                coros.append(rapidapi_search(translated, page=page, **api_kwargs))
             if coros:
                 api_calls_used = len(coros)
                 api_results = await asyncio.gather(*coros, return_exceptions=True)
@@ -196,6 +196,29 @@ async def search(
     else:
         translated = translate_query(q)
 
+    # Expand pool when user scrolls past the end
+    if offset >= len(pool) and len(pool) > 0:
+        expand_items = await _expand_pool(q, translated, pool, sort, api_kwargs={
+            "min_price": min_price, "max_price": max_price,
+            "personal_only": personal_only, "free_shipping": free_shipping,
+            "brand_new": brand_new, "inspected_only": inspected_only,
+            "publish_days": publish_days,
+        })
+        if expand_items:
+            existing_ids = {i.get("id") for i in pool}
+            new_items = [i for i in expand_items if i.get("id") and i["id"] not in existing_ids]
+            if new_items:
+                all_prices = [i["price"] for i in pool + new_items if i.get("price")]
+                saved = get_saved_ids()
+                for item in new_items:
+                    item["price_gbp"] = cny_to_gbp(item.get("price"))
+                    item["deal_score"] = compute_deal_score(item.get("price"), all_prices)
+                    item["saved"] = item.get("id", "") in saved
+                new_items = _post_process(new_items, min_price, max_price, sort, filter_spam)
+                pool.extend(new_items)
+                set_cached(pool_key, pool)
+                api_calls_used += 1
+
     sliced = pool[offset:offset + limit]
     has_more = (offset + limit) < len(pool)
     return _build_response(sliced, q, translated, page, total=len(pool), has_more=has_more, api_calls_used=api_calls_used)
@@ -212,6 +235,45 @@ def _post_process(items, min_price, max_price, sort, filter_spam):
     elif sort == "deal":
         items.sort(key=lambda x: x.get("deal_score") or 0, reverse=True)
     return items
+
+
+EXPAND_SORTS = ["newest", "price_asc", "price_desc", "popularity"]
+
+
+async def _expand_pool(q: str, translated: str, existing_pool: list, current_sort: str, *, api_kwargs: dict) -> list:
+    """Fetch additional items using alternate sort orders to expand the pool."""
+    existing_ids = {i.get("id") for i in existing_pool}
+    tried_sorts = {current_sort}
+    all_new = []
+
+    for alt_sort in EXPAND_SORTS:
+        if alt_sort in tried_sorts:
+            continue
+        tried_sorts.add(alt_sort)
+
+        coros = []
+        kw = {**api_kwargs, "sort": alt_sort}
+        if rapidapi_is_configured():
+            coros.append(rapidapi_search(translated, page=1, **kw))
+        if apify_is_configured():
+            coros.append(apify_search(q, page=1, **kw))
+        if not coros:
+            break
+
+        results = await asyncio.gather(*coros, return_exceptions=True)
+        for r in results:
+            if isinstance(r, (Exception, type(None))):
+                continue
+            for item in r:
+                iid = item.get("id", "")
+                if iid and iid not in existing_ids:
+                    existing_ids.add(iid)
+                    all_new.append(item)
+
+        if len(all_new) >= 24:
+            break
+
+    return all_new
 
 
 def _build_response(items, q, translated, page, *, total=None, has_more=False, api_calls_used=0):

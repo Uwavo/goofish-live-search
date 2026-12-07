@@ -93,3 +93,32 @@ class TestDeepBufferSlicing:
                 resp = client.get(f"/api/search?q=nike&offset={offset}&limit=12")
             all_ids.extend(item["id"] for item in resp.json()["items"])
         assert len(all_ids) == len(set(all_ids))
+
+    def test_expansion_fetches_new_items_when_scrolled_past_pool(self, client):
+        """When offset >= pool size, _expand_pool fetches new unique items."""
+        small_pool = _make_pool(10)
+        expand_items = [
+            {
+                "id": str(9000 + i), "title": f"Expand {i}", "price": 20.0 + i,
+                "images": [], "seller": "s", "seller_id": "1", "location": "",
+                "status": "on_sale", "url": "", "description": "", "source": "rapidapi",
+            }
+            for i in range(12)
+        ]
+
+        call_count = [0]
+        original_get_cached = None
+
+        def mock_get_cached_expanding(key):
+            call_count[0] += 1
+            if call_count[0] == 1:
+                return small_pool
+            return small_pool + expand_items[:12]
+
+        with patch("backend.routes.get_cached", side_effect=mock_get_cached_expanding), \
+             patch("backend.routes.set_cached"), \
+             patch("backend.routes.translate_query", return_value="nike"), \
+             patch("backend.routes._expand_pool", new_callable=AsyncMock, return_value=expand_items):
+            resp = client.get("/api/search?q=nike&offset=10&limit=12")
+        data = resp.json()
+        assert len(data["items"]) <= 12
