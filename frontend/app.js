@@ -18,7 +18,7 @@ const statusBar = document.getElementById("statusBar");
 const translateBadge = document.getElementById("translateBadge");
 
 // Search on Enter
-searchInput.addEventListener("keydown", (e) => {
+searchInput?.addEventListener("keydown", (e) => {
     if (e.key === "Enter") {
         currentQuery = searchInput.value.trim();
         if (currentQuery) {
@@ -33,7 +33,7 @@ searchInput.addEventListener("keydown", (e) => {
 });
 
 // Category tabs
-document.getElementById("categoryTabs").addEventListener("click", (e) => {
+document.getElementById("categoryTabs")?.addEventListener("click", (e) => {
     const tab = e.target.closest(".cat-tab");
     if (!tab) return;
     document.querySelectorAll(".cat-tab").forEach(t => t.classList.remove("active"));
@@ -152,7 +152,7 @@ async function doSearch(append = false) {
 }
 
 function renderCards(items) {
-    const showGBP = document.getElementById("showGBP").checked;
+    const showGBP = document.getElementById("showGBP")?.checked ?? false;
     items.forEach(item => {
         itemStore.set(String(item.id), item);
         results.appendChild(createCard(item, showGBP));
@@ -358,9 +358,10 @@ function createCard(item, showGBP) {
 
 function openDrawer(item) {
     const container = document.getElementById("drawerContent");
+    if (!container) return;
     container.innerHTML = "";
 
-    const showGBP = document.getElementById("showGBP").checked;
+    const showGBP = document.getElementById("showGBP")?.checked ?? false;
     const priceCNY = item.price != null ? `¥${formatNum(item.price)}` : "Price N/A";
     const priceGBP = showGBP && item.price != null ? ` · ~£${formatNum(item.price * cnyGbpRate)}` : "";
     const hasImage = item.images && item.images.length > 0 && item.images[0];
@@ -446,13 +447,13 @@ function openDrawer(item) {
     link.textContent = "Open on Goofish ↗";
     container.appendChild(link);
 
-    document.getElementById("drawer").classList.add("open");
-    document.getElementById("drawerOverlay").classList.add("open");
+    document.getElementById("drawer")?.classList.add("open");
+    document.getElementById("drawerOverlay")?.classList.add("open");
 }
 
 function closeDrawer() {
-    document.getElementById("drawer").classList.remove("open");
-    document.getElementById("drawerOverlay").classList.remove("open");
+    document.getElementById("drawer")?.classList.remove("open");
+    document.getElementById("drawerOverlay")?.classList.remove("open");
 }
 
 // ── Saved Deals ──
@@ -481,10 +482,9 @@ async function loadSavedCount() {
         const data = await res.json();
         const badge = document.getElementById("savedBadge");
         if (data.total > 0) {
-            badge.textContent = data.total;
-            badge.classList.remove("hidden");
+            if (badge) { badge.textContent = data.total; badge.classList.remove("hidden"); }
         } else {
-            badge.classList.add("hidden");
+            if (badge) badge.classList.add("hidden");
         }
     } catch {}
 }
@@ -492,15 +492,16 @@ async function loadSavedCount() {
 async function loadSavedDeals() {
     const container = document.getElementById("savedResults");
     const empty = document.getElementById("savedEmpty");
+    if (!container) return;
     try {
         const res = await fetch("/api/deals");
         const data = await res.json();
         container.innerHTML = "";
         if (data.items.length === 0) {
-            empty.classList.remove("hidden");
+            if (empty) empty.classList.remove("hidden");
         } else {
-            empty.classList.add("hidden");
-            const showGBP = document.getElementById("showGBP").checked;
+            if (empty) empty.classList.add("hidden");
+            const showGBP = document.getElementById("showGBP")?.checked ?? false;
             data.items.forEach(item => {
                 item.saved = true;
                 itemStore.set(String(item.id), item);
@@ -553,6 +554,7 @@ function updateSessionUI() {
 
 async function startLogin() {
     const btn = document.getElementById("connectBtn");
+    if (!btn) return;
     btn.disabled = true;
     btn.innerHTML = '<svg class="w-5 h-5 animate-spin" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path></svg> Opening login window...';
 
@@ -583,7 +585,7 @@ async function doLogout() {
 function showView(view) {
     currentView = view;
     ["search", "live", "saved", "settings", "account"].forEach(v => {
-        document.getElementById(`view-${v}`).classList.toggle("hidden", v !== view);
+        document.getElementById(`view-${v}`)?.classList.toggle("hidden", v !== view);
     });
     document.querySelectorAll(".sidebar-link").forEach(l => {
         l.classList.toggle("active", l.dataset.view === view);
@@ -593,8 +595,8 @@ function showView(view) {
 
 function setView(mode) {
     viewMode = mode;
-    document.getElementById("gridBtn").classList.toggle("active", mode === "grid");
-    document.getElementById("listBtn").classList.toggle("active", mode === "list");
+    document.getElementById("gridBtn")?.classList.toggle("active", mode === "grid");
+    document.getElementById("listBtn")?.classList.toggle("active", mode === "list");
     if (mode === "list") {
         results.className = "space-y-3";
     } else {
@@ -620,7 +622,7 @@ document.addEventListener("keydown", (e) => {
 });
 
 // GBP toggle re-renders
-document.getElementById("showGBP").addEventListener("change", () => {
+document.getElementById("showGBP")?.addEventListener("change", () => {
     if (currentQuery && results.children.length > 0) doSearch();
 });
 
@@ -686,7 +688,7 @@ async function saveApifyToken() {
 }
 
 async function saveApifyMaxItems() {
-    const size = parseInt(document.getElementById("settingsMaxItems").value, 10);
+    const size = parseInt(document.getElementById("settingsMaxItems")?.value ?? "25", 10);
     try {
         await fetch("/api/apify/settings", {
             method: "POST",
