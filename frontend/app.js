@@ -75,25 +75,25 @@ async function doSearch(append = false) {
         currentPage = 1;
         results.innerHTML = Array(8).fill('<div class="skeleton rounded-xl h-72"></div>').join("");
         showStatusBar("Searching silently in background...", "#EFF6FF", "#1D4ED8");
-        document.getElementById("loadMoreWrap").classList.add("hidden");
+        document.getElementById("loadMoreWrap")?.classList.add("hidden");
     }
 
     const params = new URLSearchParams({
         q: currentQuery,
         page: currentPage,
-        include_sold: document.getElementById("filterSold").checked,
-        sort: document.getElementById("sortSelect").value,
+        include_sold: document.getElementById("filterSold")?.checked ?? false,
+        sort: document.getElementById("sortSelect")?.value ?? "relevance",
         category: currentCategory,
         filter_spam: document.getElementById("settingsSpamFilter")?.checked ?? true,
     });
-    const minP = document.getElementById("filterMin").value;
-    const maxP = document.getElementById("filterMax").value;
+    const minP = document.getElementById("filterMin")?.value;
+    const maxP = document.getElementById("filterMax")?.value;
     if (minP) params.set("min_price", minP);
     if (maxP) params.set("max_price", maxP);
-    if (document.getElementById("filterPersonal").checked) params.set("personal_only", "true");
-    if (document.getElementById("filterFreeShip").checked) params.set("free_shipping", "true");
-    if (document.getElementById("filterBrandNew").checked) params.set("brand_new", "true");
-    if (document.getElementById("filterNoCache").checked) params.set("no_cache", "true");
+    if (document.getElementById("filterPersonal")?.checked) params.set("personal_only", "true");
+    if (document.getElementById("filterFreeShip")?.checked) params.set("free_shipping", "true");
+    if (document.getElementById("filterBrandNew")?.checked) params.set("brand_new", "true");
+    if (document.getElementById("filterNoCache")?.checked) params.set("no_cache", "true");
 
     try {
         const res = await fetch(`/api/search?${params}`);
@@ -107,20 +107,22 @@ async function doSearch(append = false) {
         updateSessionUI();
 
         if (data.query_translated) {
-            translateBadge.textContent = `"${currentQuery}" → "${data.query_translated}"`;
-            translateBadge.classList.remove("hidden");
+            if (translateBadge) {
+                translateBadge.textContent = `"${currentQuery}" → "${data.query_translated}"`;
+                translateBadge.classList.remove("hidden");
+            }
         } else {
-            translateBadge.classList.add("hidden");
+            if (translateBadge) translateBadge.classList.add("hidden");
         }
 
         if (!append) results.innerHTML = "";
         if (data.items.length === 0 && !append) {
             showStatusBar("No listings found. Try different keywords.", "#FEF3C7", "#92400E");
-            document.getElementById("loadMoreWrap").classList.add("hidden");
+            document.getElementById("loadMoreWrap")?.classList.add("hidden");
             return;
         }
 
-        const showGBP = document.getElementById("showGBP").checked;
+        const showGBP = document.getElementById("showGBP")?.checked ?? false;
         data.items.forEach(item => {
             itemStore.set(String(item.id), item);
             results.appendChild(createCard(item, showGBP));
@@ -129,11 +131,12 @@ async function doSearch(append = false) {
         lastSearchTotal = data.total || data.items.length;
         const loaded = results.children.length;
         const wrap = document.getElementById("loadMoreWrap");
+        const loadMoreInfo = document.getElementById("loadMoreInfo");
         if (data.items.length >= 10 && loaded < lastSearchTotal) {
-            wrap.classList.remove("hidden");
-            document.getElementById("loadMoreInfo").textContent = `Showing ${loaded} of ${lastSearchTotal} results`;
+            if (wrap) wrap.classList.remove("hidden");
+            if (loadMoreInfo) loadMoreInfo.textContent = `Showing ${loaded} of ${lastSearchTotal} results`;
         } else {
-            wrap.classList.add("hidden");
+            if (wrap) wrap.classList.add("hidden");
         }
 
         const srcMap = { goofish_live: "Live Goofish", apify: "Apify", rapidapi: "RapidAPI", bing_search: "Web Index" };
@@ -142,6 +145,7 @@ async function doSearch(append = false) {
         if (data.apify) updateApifyUI(data.apify);
         if (data.rapidapi) updateRapidApiUI(data.rapidapi);
     } catch (err) {
+        console.error("doSearch error:", err);
         results.innerHTML = "";
         showStatusBar(`Error: ${err.message}`, "#FEF2F2", "#991B1B");
     }
