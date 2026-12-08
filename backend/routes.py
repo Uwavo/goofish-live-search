@@ -544,6 +544,25 @@ async def item_detail(item_id: str):
     detail = await apify_get_detail(item_id)
     if not detail:
         detail = await rapidapi_get_detail(item_id)
-    if detail:
-        return detail
-    raise HTTPException(status_code=404, detail="Item detail not available")
+    if not detail:
+        raise HTTPException(status_code=404, detail="Item detail not available")
+    try:
+        title = detail.get("title") or ""
+        desc = detail.get("description") or ""
+        text_to_translate = f"{title}\n---\n{desc}" if desc else title
+        if text_to_translate and any("一" <= c <= "鿿" for c in text_to_translate):
+            translated = translate_query(text_to_translate)
+            if "\n---\n" in translated:
+                parts = translated.split("\n---\n", 1)
+                detail["title_en"] = parts[0].strip()
+                detail["description_en"] = parts[1].strip()
+            else:
+                detail["title_en"] = translated.strip()
+                detail["description_en"] = ""
+        else:
+            detail["title_en"] = title
+            detail["description_en"] = desc
+    except Exception:
+        detail["title_en"] = ""
+        detail["description_en"] = ""
+    return detail

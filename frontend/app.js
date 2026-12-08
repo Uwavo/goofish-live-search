@@ -506,18 +506,29 @@ function openDrawer(item) {
     const priceGBP = showGBP && item.price != null ? ` · ~£${formatNum(item.price * cnyGbpRate)}` : "";
     const hasImage = item.images && item.images.length > 0 && item.images[0];
 
+    // Gallery container for all photos
+    const gallery = document.createElement("div");
+    gallery.id = "drawerGallery";
+    gallery.className = "mb-4";
     if (hasImage) {
         const img = document.createElement("img");
         img.src = item.images[0];
-        img.className = "w-full rounded-xl mb-4 bg-gray-100";
+        img.className = "w-full rounded-xl bg-gray-100";
         img.loading = "lazy";
-        container.appendChild(img);
+        gallery.appendChild(img);
     }
+    container.appendChild(gallery);
 
     const h2 = document.createElement("h2");
-    h2.className = "text-lg font-bold text-gray-900 mb-2";
+    h2.id = "drawerTitle";
+    h2.className = "text-lg font-bold text-gray-900 mb-1";
     h2.textContent = item.title || "";
     container.appendChild(h2);
+
+    const titleEn = document.createElement("div");
+    titleEn.id = "drawerTitleEn";
+    titleEn.className = "text-sm text-blue-600 italic mb-2 hidden";
+    container.appendChild(titleEn);
 
     const price = document.createElement("div");
     price.className = "text-2xl font-bold text-gray-900 mb-3";
@@ -531,14 +542,52 @@ function openDrawer(item) {
         container.appendChild(badge);
     }
 
+    // Clickable Seller Bar
+    const sellerBar = document.createElement("div");
+    sellerBar.className = "flex items-center gap-3 p-3 mb-4 bg-gray-50 rounded-xl cursor-pointer hover:bg-gray-100 transition-colors";
+    const avatarImg = document.createElement("div");
+    avatarImg.className = "w-10 h-10 rounded-full bg-gray-300 flex items-center justify-center text-gray-500 text-lg overflow-hidden flex-shrink-0";
+    if (item.seller_avatar) {
+        const avImg = document.createElement("img");
+        avImg.src = item.seller_avatar;
+        avImg.className = "w-full h-full object-cover";
+        avatarImg.innerHTML = "";
+        avatarImg.appendChild(avImg);
+    } else {
+        avatarImg.textContent = "👤";
+    }
+    sellerBar.appendChild(avatarImg);
+    const sellerInfo = document.createElement("div");
+    sellerInfo.className = "flex-1 min-w-0";
+    const sellerName = document.createElement("div");
+    sellerName.className = "font-semibold text-gray-900 truncate";
+    sellerName.textContent = item.seller ? `@${item.seller}` : (item.seller_id ? `Seller #${item.seller_id}` : "Unknown Seller");
+    sellerInfo.appendChild(sellerName);
+    const sellerCta = document.createElement("div");
+    sellerCta.className = "text-xs text-blue-600 font-medium";
+    sellerCta.textContent = "View Seller's Store →";
+    sellerInfo.appendChild(sellerCta);
+    sellerBar.appendChild(sellerInfo);
+    sellerBar.addEventListener("click", async () => {
+        let sid = item.seller_id;
+        if (!sid) {
+            try {
+                const res = await fetch(`/api/item/${item.id}/detail`);
+                if (res.ok) {
+                    const d = await res.json();
+                    sid = d.seller_id || "";
+                }
+            } catch (e) { console.error(e); }
+        }
+        if (sid) {
+            closeDrawer();
+            loadSellerStore(sid, false);
+        }
+    });
+    container.appendChild(sellerBar);
+
     const details = document.createElement("div");
     details.className = "space-y-2 text-sm text-gray-600 mb-4";
-    if (item.seller) {
-        const d = document.createElement("div");
-        d.innerHTML = '<span class="font-medium">Seller:</span> ';
-        d.appendChild(document.createTextNode(item.seller));
-        details.appendChild(d);
-    }
     if (item.location) {
         const d = document.createElement("div");
         d.innerHTML = '<span class="font-medium">Location:</span> ';
@@ -571,12 +620,17 @@ function openDrawer(item) {
     }
     container.appendChild(details);
 
-    if (item.description) {
-        const desc = document.createElement("div");
-        desc.className = "text-sm text-gray-500 mb-4 p-3 bg-gray-50 rounded-lg whitespace-pre-line";
-        desc.textContent = item.description;
-        container.appendChild(desc);
-    }
+    // Description area (will be hydrated)
+    const descBox = document.createElement("div");
+    descBox.id = "drawerDesc";
+    descBox.className = "text-sm text-gray-500 mb-4 p-3 bg-gray-50 rounded-lg whitespace-pre-line";
+    descBox.textContent = item.description || "Loading full description...";
+    container.appendChild(descBox);
+
+    const descEn = document.createElement("div");
+    descEn.id = "drawerDescEn";
+    descEn.className = "text-sm text-blue-600 italic mb-4 p-3 bg-blue-50 rounded-lg whitespace-pre-line hidden";
+    container.appendChild(descEn);
 
     const link = document.createElement("a");
     link.href = item.url || "#";
@@ -589,6 +643,57 @@ function openDrawer(item) {
 
     document.getElementById("drawer")?.classList.add("open");
     document.getElementById("drawerOverlay")?.classList.add("open");
+
+    // Hydrate full detail asynchronously
+    hydrateDrawerDetail(item.id);
+}
+
+async function hydrateDrawerDetail(itemId) {
+    try {
+        const res = await fetch(`/api/item/${itemId}/detail`);
+        if (!res.ok) return;
+        const d = await res.json();
+
+        const gallery = document.getElementById("drawerGallery");
+        if (gallery && d.images && d.images.length > 1) {
+            gallery.innerHTML = "";
+            const scroll = document.createElement("div");
+            scroll.className = "flex gap-2 overflow-x-auto pb-2 snap-x snap-mandatory";
+            for (const src of d.images) {
+                if (!src) continue;
+                const img = document.createElement("img");
+                img.src = src.startsWith("//") ? "https:" + src : src;
+                img.className = "w-full flex-shrink-0 rounded-xl bg-gray-100 snap-center";
+                img.loading = "lazy";
+                scroll.appendChild(img);
+            }
+            gallery.appendChild(scroll);
+        }
+
+        const descBox = document.getElementById("drawerDesc");
+        if (descBox && d.description) {
+            descBox.textContent = d.description;
+        }
+
+        const titleEn = document.getElementById("drawerTitleEn");
+        if (titleEn && d.title_en) {
+            titleEn.textContent = d.title_en;
+            titleEn.classList.remove("hidden");
+        }
+
+        const descEn = document.getElementById("drawerDescEn");
+        if (descEn && d.description_en) {
+            descEn.textContent = "🇬🇧 " + d.description_en;
+            descEn.classList.remove("hidden");
+        }
+
+        if (d.seller_id) {
+            const stored = itemStore.get(itemId);
+            if (stored) stored.seller_id = d.seller_id;
+        }
+    } catch (e) {
+        console.error("Detail hydration error:", e);
+    }
 }
 
 function closeDrawer() {
